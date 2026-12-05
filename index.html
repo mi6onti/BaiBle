@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-11-20 · 13:55";
+const APP_VERSION = "2026-12-05 · 21:40";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -252,6 +252,28 @@ function sourceSentences(text){
     par.split(/(?<=[.!?…]["»“”']?(?:\[\d+\])*)\s+(?=["„«“'(\[—–-]?\s*[A-ZА-ЯЁЇІЄҐ0-9])/u).map(x=>x.trim()).filter(Boolean).forEach(x=>out.push(x));
   });
   return out;
+}
+// ⚡ quick mode: the whole text, in its own order, cut into quotes of 1-3 sentences — no AI, nothing left out
+function quickPassages(text){
+  const out = [];
+  (text||"").split(/\n+/).map(l=>l.trim()).filter(Boolean).forEach(par=>{
+    const sents = sourceSentences(par);
+    let cur = [];
+    const flush = ()=>{ if(cur.length){ out.push(cleanQuoteText(cur.join(" "))); cur=[]; } };
+    sents.forEach(snt=>{
+      const len = cur.join(" ").length;
+      if(cur.length && (cur.length>=3 || len>=160 || len+snt.length>420)) flush();
+      cur.push(snt);
+    });
+    flush();
+  });
+  // a very short last piece of a paragraph joins the one before it
+  return out.filter(q=>q.trim()).reduce((acc,q)=>{ if(acc.length && q.length<40 && acc[acc.length-1].length<380) acc[acc.length-1]+=" "+q; else acc.push(q); return acc; }, []);
+}
+function quickName(text){
+  const first = (text||"").trim().split(/\n/)[0].replace(/\s+/g," ").trim();
+  const w = first.split(" ").slice(0,7).join(" ");
+  return (w.length>60 ? w.slice(0,60) : w).replace(/[,.:;—–-]+$/,"") + (first.split(" ").length>7 ? "…" : "");
 }
 function looksLikeSourceText(t){
   const s=(t||"").trim();
@@ -2432,6 +2454,27 @@ function Aperture() {
     }
   }
 
+  // ⚡ quick: paste → straight to the quotes. No levels, no topics, no AI call (titles come on screen, as for every quote)
+  const [pendingOpen,setPendingOpen] = useState(null);
+  useEffect(()=>{ if(pendingOpen && hierarchy && planData && currentTopic){ const p=pendingOpen; setPendingOpen(null); openTopicPart(p.i, p.which); } }, [pendingOpen, hierarchy, planData, currentTopic]);
+  async function startQuick(text){
+    const t = (text||"").trim(); if(!t) return;
+    const quotes = quickPassages(t).map((q,i)=>({quote:q, author:"Из текста", role:"", speculative:false, pos:i+1}));
+    if(!quotes.length){ setHomeError("Няма текст за разбиване на цитати."); return; }
+    setHomeError(null); setSubtopicIdx(null); setSubsubIdx(null); setNodeId(null); setNodeData(null);
+    setLevelCheck(null); setTopicInput(""); setSourceOverride(null); setSubtopicOverview(null); setTopicOverview(null);
+    const name = quickName(t);
+    const id = slugify(name)+"-"+Date.now().toString(36);
+    const newTopic = {id, name, prompt:name, createdAt:Date.now(), isSource:true, quick:true};
+    const subs = [{name:"Цитати", overviewLevels:null, byLevel:{}, activeLevel:null, sourceQuotes:quotes}];
+    const plan = {name, prompt:name, overviewLevels:[], byLevel:{1:subs}, activeLevel:1, isSource:true, quick:true, sourceParts:[{title:name, text:t, addedAt:Date.now()}]};
+    SOURCE_TEXT = t;
+    const next=[newTopic,...topics]; setTopics(next); saveJSON("topics",next);
+    setCurrentTopic(newTopic); setPlanData(plan); setHierarchy(subs);
+    await saveJSON(`plan:${id}`, plan);
+    setPendingOpen({i:0, which:"quotes"});
+  }
+
   async function startTopic(prompt, asSource) {
     const trimmed=prompt.trim();if(!trimmed)return;
     if(asSource) return startSourceTopic(trimmed);
@@ -2794,7 +2837,7 @@ function Aperture() {
   const planRef = useRef(null); planRef.current = planData;
   useEffect(()=>{
     const P = planData;
-    if(!P || !P.isSource || P.levelNames || GUEST || !currentTopic || srcLevelsRef.current[currentTopic.id]) return;
+    if(!P || !P.isSource || P.quick || P.levelNames || GUEST || !currentTopic || srcLevelsRef.current[currentTopic.id]) return;
     const tid = currentTopic.id; srcLevelsRef.current[tid] = true;
     genGoalLevels(P.name||currentTopic.name, P.prompt||"").then(async levels=>{
       if(!levels?.length) return;
@@ -2942,6 +2985,7 @@ function Aperture() {
       setPlanData(cached);
       setHierarchy(cached.byLevel[cached.activeLevel]);
       if(topic.isSingleSubtopic) setSubtopicIdx(0); // these topics have exactly one subtopic — never show the picker
+      if(cached.quick) setPendingOpen({i:0, which:"quotes"}); // ⚡ quick plan: straight to its quotes
       return;
     }
 
@@ -5329,7 +5373,7 @@ function Aperture() {
               onBack={()=>{setShowNewsAreas(false);setHomeError(null);}}/>
           ):!currentTopic?(
             <HomeScreen topicInput={topicInput} setTopicInput={setTopicInput}
-              onStart={()=>startTopic(topicInput, sourceOverride ?? looksLikeSourceText(topicInput))} smartStart={smartStart} onToggleSmartStart={()=>setSmartStart(v=>!v)} asSource={sourceOverride ?? looksLikeSourceText(topicInput)} onToggleSource={()=>setSourceOverride(!(sourceOverride ?? looksLikeSourceText(topicInput)))} topics={activeTopics} deletedTopics={deletedTopics}
+              onStart={()=>startTopic(topicInput, sourceOverride ?? looksLikeSourceText(topicInput))} onQuick={()=>startQuick(topicInput)} smartStart={smartStart} onToggleSmartStart={()=>setSmartStart(v=>!v)} asSource={sourceOverride ?? looksLikeSourceText(topicInput)} onToggleSource={()=>setSourceOverride(!(sourceOverride ?? looksLikeSourceText(topicInput)))} topics={activeTopics} deletedTopics={deletedTopics}
               onResume={resumeTopic} onOpenNews={()=>{setHomeError(null);setShowNewsAreas(true);}} error={homeError}
               onDelete={softDeleteTopic} onRestore={restoreTopic}
               showTrash={showTrash} setShowTrash={setShowTrash}/>
@@ -5530,7 +5574,7 @@ function Aperture() {
 }
 
 /* ── Screens ─────────────────────────────────────────────────────────── */
-function HomeScreen({topicInput,setTopicInput,onStart,topics,deletedTopics,onResume,onOpenNews,smartStart,onToggleSmartStart,asSource,onToggleSource,error,onDelete,onRestore,showTrash,setShowTrash}){
+function HomeScreen({topicInput,setTopicInput,onStart,onQuick,topics,deletedTopics,onResume,onOpenNews,smartStart,onToggleSmartStart,asSource,onToggleSource,error,onDelete,onRestore,showTrash,setShowTrash}){
   return <div className="space-y-8">
     <div>
       <h1 className="font-display text-2xl font-bold text-stone-100 mb-1">Какво искаш да научиш?</h1>
@@ -5548,6 +5592,11 @@ function HomeScreen({topicInput,setTopicInput,onStart,topics,deletedTopics,onRes
       className={`-mt-5 flex items-center gap-1.5 font-mono-cal text-xs uppercase tracking-wide px-3 py-1.5 rounded border w-fit ${asSource?"border-emerald-600 text-emerald-300 bg-emerald-950/30":"border-stone-700 text-stone-400 hover:border-emerald-600"}`}>
       {asSource ? (needsExpansion(topicInput) ? "📄 Текст — кратък: AI ще развие темата" : "📄 Текст — планът ще е изцяло по него") : "✍️ Промпт"}
       <span className="normal-case tracking-normal text-[10px] text-stone-500">{asSource ? "натисни, ако е промпт" : "натисни, ако е поставен текст"}</span>
+    </button>}
+    {onQuick && topicInput.trim().length>=40 && <button onClick={onQuick}
+      className="-mt-5 flex items-center gap-1.5 font-mono-cal text-xs uppercase tracking-wide px-3 py-1.5 rounded border w-fit border-amber-600 text-amber-200 bg-amber-950/30 hover:bg-amber-900/40">
+      ⚡ Бързо: само цитати
+      <span className="normal-case tracking-normal text-[10px] text-stone-400">без теми и нива — текстът директно на цитати</span>
     </button>}
     {onToggleSmartStart && <button onClick={onToggleSmartStart}
       className={`-mt-5 flex items-center gap-1.5 font-mono-cal text-xs uppercase tracking-wide px-3 py-1.5 rounded border w-fit ${smartStart?"border-violet-500 text-violet-300 bg-violet-950/30":"border-stone-700 text-stone-400 hover:border-violet-500 hover:text-violet-300"}`}>
@@ -6642,7 +6691,7 @@ function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception
           {unitConfused?"Неясно ✓":"Не разбирам"}
         </button>}
       </div>
-      <p className="font-read text-stone-500 text-sm italic">AI-генерирано — провери точността на цитатите и авторството преди да ги ползваш другаде.</p>
+      {!SOURCE_TEXT && <p className="font-read text-stone-500 text-sm italic">AI-генерирано — провери точността на цитатите и авторството преди да ги ползваш другаде.</p>}
       {error&&<ErrorNote message={error} onRetry={onRetryQuotes}/>}
       <QuotesPanel loading={loadingLevels} quotes={nodeData?.quotes||[]} tuned={!!nodeData?.tunedQuotes} onTune={onTuneQuotes} onRemind={onRemind} remindBusy={remindBusy} reminders={reminders} habitTitles={nodeData?.habitTitlesV===2?nodeData?.habitTitles:null} habitLessons={nodeData?.habitLessons}
         onAsk={onAsk} laterTools={noteTools} highlight={highlightSrc} topicName={subtopic} notesCount={notesSub ? notesOf(notesSub).length : 0} onOpenNotes={onOpenNotes} onExplore={onExploreQuote} suggestions={nodeData?.quoteSuggest} suggestionsV={nodeData?.quoteSuggestV} onSuggest={onSuggestQuotes} suggestBusy={suggestBusy} interestBusy={interestBusy} interestErr={interestErr} interesting={interesting} onOpenInterest={onOpenInterest}/>
@@ -8662,20 +8711,29 @@ Output one line per passage, exactly: NUMBER | title`, 40*batch.length+120);
   }catch(e){ batch.forEach(([k])=>TITLE_FAIL.add(k)); }
   titleSubs.forEach(f=>f());
 }
-function useItemTitle(text){
+function useItemTitle(text, elRef){
   const [,force] = useState(0);
   useEffect(()=>{
     const f = ()=>force(x=>x+1); titleSubs.add(f);
-    if(text && !ownHeading(text)) ensureTitlesLoaded().then(()=>{ if(!ITEM_TITLES[titleKey(text)]) requestTitle(text); f(); });
-    return ()=>{ titleSubs.delete(f); };
+    let obs = null;
+    const ask = ()=>ensureTitlesLoaded().then(()=>{ if(!ITEM_TITLES[titleKey(text)]) requestTitle(text); f(); });
+    if(text && !ownHeading(text)){
+      // only what is (nearly) on screen gets titled — a long text is not titled all at once
+      if(elRef?.current && "IntersectionObserver" in window){
+        obs = new IntersectionObserver(es=>{ if(es.some(e=>e.isIntersecting)){ obs.disconnect(); obs=null; ask(); } }, {rootMargin:"400px 0px"});
+        obs.observe(elRef.current);
+      } else ask();
+    }
+    return ()=>{ titleSubs.delete(f); if(obs) obs.disconnect(); };
   }, [text]);
   return itemTitleOf(text);
 }
 function ItemTitle({text, className}){
-  const t = useItemTitle(text);
+  const ref = useRef(null);
+  const t = useItemTitle(text, ref);
   if(!text || ownHeading(text)) return null;
-  if(!t) return TITLE_FAIL.has(titleKey(text)) ? null : <div className="h-3.5 w-36 mb-1.5 rounded bg-stone-800/70 animate-pulse"/>;
-  return <div className={className || "font-display text-sm font-bold text-amber-200 mb-1 leading-snug"}>{t}</div>;
+  if(!t) return TITLE_FAIL.has(titleKey(text)) ? null : <div ref={ref} className="h-3.5 w-36 mb-1.5 rounded bg-stone-800/70 animate-pulse"/>;
+  return <div ref={ref} className={className || "font-display text-sm font-bold text-amber-200 mb-1 leading-snug"}>{t}</div>;
 }
 function LaterTitle({n}){ const t = useItemTitle(n.ref?.text||""); return <>{t ? `🔖 ${t}` : n.label}</>; }
 function InlineItemTools({rootRef, sig, tools, label, srcId, highlight}){
