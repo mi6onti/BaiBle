@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How old is Ivon?</title>
+<meta name="claude:search" content="A small baby age counter for Ivon. It shows how many days and weeks old the baby is, counting from the birth date 23 November 2026, and updates automatically each day. Soft, centered card layout with large numbers. Also known as a baby age calculator or baby tracker.">
+<style>
+:root {
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  --bg: #fdf6ee; --card: #ffffff; --text: #3b2f2f; --muted: #8a7a72; --accent: #e07a5f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #1d1a1a; --card: #2a2625; --text: #f3e9e2; --muted: #b3a49b; --accent: #f2a285; }
+}
+:root[data-theme="dark"] { --bg: #1d1a1a; --card: #2a2625; --text: #f3e9e2; --muted: #b3a49b; --accent: #f2a285; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box;
+}
+.card {
+  background: var(--card); border-radius: 24px; padding: 32px 24px;
+  width: 100%; max-width: 380px; text-align: center;
+  box-shadow: 0 8px 30px rgba(0,0,0,.08);
+}
+h1 { margin: 0 0 4px; font-size: 1.6rem; }
+.sub { color: var(--muted); margin: 0 0 24px; font-size: .95rem; }
+.big { font-size: 4rem; font-weight: 700; color: var(--accent); line-height: 1; }
+.label { color: var(--muted); margin: 6px 0 24px; }
+.weeks { font-size: 1.4rem; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Ivon 👶</h1>
+  <p class="sub">Born 23.11.2026</p>
+  <div class="big" id="days">–</div>
+  <div class="label" id="daysLabel">days old</div>
+  <div class="weeks" id="weeks">–</div>
+</div>
+<script>
+(function () {
+  var BORN = Date.UTC(2026, 10, 23); // 23 Nov 2026 (months are 0-based)
+  var DAY = 86400000;
+  function update() {
+    var n = new Date();
+    var today = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate());
+    var d = Math.floor((today - BORN) / DAY);
+    if (d < 0) {
+      document.getElementById('days').textContent = '0';
+      document.getElementById('daysLabel').textContent = 'not born yet';
+      document.getElementById('weeks').textContent = '';
+      return;
+    }
+    var w = Math.floor(d / 7), r = d % 7;
+    document.getElementById('days').textContent = d;
+    document.getElementById('daysLabel').textContent = d === 1 ? 'day old' : 'days old';
+    document.getElementById('weeks').textContent =
+      w + (w === 1 ? ' week' : ' weeks') + (r ? ' and ' + r + (r === 1 ? ' day' : ' days') : '');
+  }
+  update();
+  setInterval(update, 60000);
+})();
+</script>
+</body>
+</html>
