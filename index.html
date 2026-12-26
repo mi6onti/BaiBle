@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-26 · 15:10";
+const APP_VERSION = "2026-12-26 · 21:00";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -229,6 +229,7 @@ function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2
 
 /* ── План по текст ── a pasted article / book excerpt: the whole plan is built ONLY on it ─────────── */
 let SOURCE_TEXT = null; // full text of the open "по текст" plan (all added parts), or null
+let CURIOSITY_PLAN = false; // 🧲 the open plan is a "Един цитат за любопитство" plan → 🧠 Карта на мислите is offered
 let SOURCE_OPEN = false; // 🧲 a curiosity plan started from a prompt: its "source" is only the seed quote — explore freely beyond it
 const SOURCE_MAX = 160000;
 function sourceJoin(parts){ return (parts||[]).map((p,i)=>`[Част ${i+1}${p.title?`: ${p.title}`:""}]\n${p.text}`).join("\n\n"); }
@@ -2387,7 +2388,7 @@ function Aperture() {
   const [showNewsAreas,setShowNewsAreas] = useState(false);
   const [smartStart,setSmartStart] = useState(false); // Умен режим chosen at the prompt
   const [sourceOverride,setSourceOverride] = useState(null); // null = auto-detect pasted text, true/false = user choice
-  const setPlanData = v => { if(v && !GUEST) setDesktopMode(!!v.desktopMode); PLAN_LEVELS = (v && v.levelNames) || null; SOURCE_TEXT = (v && v.isSource) ? sourceJoin(v.sourceParts) : null; SOURCE_OPEN = !!(v && v.curiosityOpen); _setPlanData(v); };
+  const setPlanData = v => { if(v && !GUEST) setDesktopMode(!!v.desktopMode); PLAN_LEVELS = (v && v.levelNames) || null; SOURCE_TEXT = (v && v.isSource) ? sourceJoin(v.sourceParts) : null; SOURCE_OPEN = !!(v && v.curiosityOpen); CURIOSITY_PLAN = !!(v && v.curiosity); _setPlanData(v); };
   const [desktopMode,setDesktopMode] = useState(false);   // plan shown as a desktop of section "apps"
   const [desktopApp,setDesktopApp]   = useState(null);    // section key of the open app, e.g. "isOverview"
   const [desktopError,setDesktopError] = useState(null);
@@ -6755,7 +6756,7 @@ function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception
       {!SOURCE_TEXT && <p className="font-read text-stone-500 text-sm italic">AI-генерирано — провери точността на цитатите и авторството преди да ги ползваш другаде.</p>}
       {error&&<ErrorNote message={error} onRetry={onRetryQuotes}/>}
       <QuotesPanel loading={loadingLevels} quotes={nodeData?.quotes||[]} tuned={!!nodeData?.tunedQuotes} onTune={onTuneQuotes} onRemind={onRemind} remindBusy={remindBusy} reminders={reminders} habitTitles={nodeData?.habitTitlesV===2?nodeData?.habitTitles:null} habitLessons={nodeData?.habitLessons}
-        onAsk={onAsk} laterTools={noteTools} highlight={highlightSrc} topicName={subtopic} notesCount={notesSub ? notesOf(notesSub).length : 0} onOpenNotes={onOpenNotes} onExplore={onExploreQuote} suggestions={nodeData?.quoteSuggest} suggestionsV={nodeData?.quoteSuggestV} onSuggest={onSuggestQuotes} suggestBusy={suggestBusy} interestBusy={interestBusy} interestErr={interestErr} interesting={interesting} onOpenInterest={onOpenInterest}/>
+        onAsk={onAsk} laterTools={noteTools} highlight={highlightSrc} topicName={subtopic} notesCount={notesSub ? notesOf(notesSub).length : 0} onOpenNotes={onOpenNotes} mindSub={notesSub} onExplore={onExploreQuote} suggestions={nodeData?.quoteSuggest} suggestionsV={nodeData?.quoteSuggestV} onSuggest={onSuggestQuotes} suggestBusy={suggestBusy} interestBusy={interestBusy} interestErr={interestErr} interesting={interesting} onOpenInterest={onOpenInterest}/>
     </div>;
   }
 
@@ -7913,6 +7914,144 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,topicLevel,habitTools,excl
     </div>}
   </div>;
 }
+// 🧠 Карта на мислите — the notes tree drawn as a mind map: the quote in the middle of the left edge, every
+// question / exploration / note as a branch from the thing it came from. Drag to move, pinch or +/− to zoom,
+// tap a bubble for its card (answers stay hidden until "Покажи" — for recalling, not re-reading).
+const MM_COL = 230, MM_ROW = 64, MM_W = 190, MM_H = 48;
+const MM_COLORS = {root:["#831843","#f9a8d4"], question:["#1e3a5f","#93c5fd"], explore:["#3f2d0a","#fcd34d"], app:["#2e1065","#c4b5fd"], habit:["#052e1a","#86efac"], later:["#292524","#d6d3d1"]};
+function mmLines(t, max=24){
+  const w=(t||"").replace(/\s+/g," ").trim().split(" "); const out=[""];
+  for(const x of w){ if((out[out.length-1]+" "+x).trim().length>max){ if(out.length===2){ out[1]=out[1].replace(/\s*\S*$/,"")+"…"; return out; } out.push(x); } else out[out.length-1]=(out[out.length-1]+" "+x).trim(); }
+  return out;
+}
+function MindMapButton({sub, rootQuote, onOpenInterest}){
+  const [open,setOpen] = useState(false);
+  const n = notesOf(sub).length;
+  return <>
+    <button onClick={()=>setOpen(true)} className="w-full text-left rounded-lg border border-fuchsia-800 bg-fuchsia-950/20 hover:border-fuchsia-500 px-3 py-2.5 flex items-center justify-between">
+      <span className="font-read text-stone-100">🧠 Карта на мислите</span>
+      <span className="font-mono-cal text-xs text-fuchsia-300">{n ? `${n} разклонения →` : "още е само цитатът →"}</span>
+    </button>
+    {open && <MindMap sub={sub} rootQuote={rootQuote} onClose={()=>setOpen(false)} onOpenInterest={onOpenInterest}/>}
+  </>;
+}
+function MindMap({sub, rootQuote, onClose, onOpenInterest}){
+  const notes = notesOf(sub);
+  const map = Object.fromEntries(notes.map(n=>[n.id,n]));
+  const rootTitle = itemTitleOf(rootQuote||"") || (rootQuote||"").slice(0,60);
+  const [collapsed,setCollapsed] = useState(()=>new Set());
+  const [sel,setSel] = useState(null);
+  const [reveal,setReveal] = useState(false);
+  const [view,setView] = useState({x:20, y:20, k:1});
+  const [vert,setVert] = useState(()=>window.innerHeight>window.innerWidth); // phone upright → the map grows downwards
+  const boxRef = useRef(null); const ptrs = useRef(new Map()); const pinch = useRef(null); const moved = useRef(false);
+  useEffect(()=>{ const r=()=>setVert(window.innerHeight>window.innerWidth); window.addEventListener("resize", r); return ()=>window.removeEventListener("resize", r); }, []);
+  const firstWords = t => { const w=(t||"").replace(/\s+/g," ").trim().split(" "); return w.slice(0,6).join(" ")+(w.length>6?"…":""); };
+  const label = n => n.type==="root" ? rootTitle : n.type==="later" ? `🔖 ${itemTitleOf(n.text||"") || firstWords(n.text) || "По-късно"}` : n.label;
+  // „По-късно“ bubbles and the quote get their own titles (same small batched call as everywhere)
+  const [,bump] = useState(0);
+  useEffect(()=>{ const f=()=>bump(x=>x+1); titleSubs.add(f);
+    ensureTitlesLoaded().then(()=>{ [rootQuote, ...notes.filter(n=>n.type==="later").map(n=>n.text)].forEach(t=>{ if(t && !ownHeading(t) && !ITEM_TITLES[titleKey(t)]) requestTitle(t); }); f(); });
+    return ()=>titleSubs.delete(f); }, [notes.length]);
+  const branches = n => `${n} ${n===1?"разклонение":"разклонения"}`;
+  const kids = id => notes.filter(n=> id==="root" ? (!n.srcId || !map[n.srcId]) : n.srcId===id).sort((a,b)=>(a.at||0)-(b.at||0));
+  // tidy tree: depth on one axis, leaves spread on the other
+  const nodes=[], links=[]; let leaf=0;
+  const SIB = vert ? MM_W+16 : MM_ROW, DEP = vert ? MM_H+54 : MM_COL;
+  const pos = (d, s2) => vert ? {cx:s2, cy:d*DEP} : {cx:d*DEP + MM_W/2, cy:s2};
+  const place=(id, depth, seen)=>{
+    if(seen.has(id)) return null; seen.add(id);
+    const ch = collapsed.has(id) ? [] : kids(id);
+    const ss = ch.map(c=>place(c.id, depth+1, seen)).filter(v=>v!=null);
+    const sv = ss.length ? (ss[0]+ss[ss.length-1])/2 : (leaf++)*SIB;
+    const n = id==="root" ? {id:"root", type:"root"} : map[id];
+    const p = pos(depth, sv);
+    nodes.push({n, ...p, hidden: collapsed.has(id) ? kids(id).length : 0});
+    ch.forEach((c,i)=>{ if(ss[i]==null) return; const q = pos(depth+1, ss[i]);
+      links.push(vert ? {x1:p.cx, y1:p.cy+MM_H/2, x2:q.cx, y2:q.cy-MM_H/2, type:c.type} : {x1:p.cx+MM_W/2, y1:p.cy, x2:q.cx-MM_W/2, y2:q.cy, type:c.type}); });
+    return sv;
+  };
+  place("root", 0, new Set());
+  const minX = Math.min(...nodes.map(p=>p.cx))-MM_W/2-14, maxX = Math.max(...nodes.map(p=>p.cx))+MM_W/2+14;
+  const minY = Math.min(...nodes.map(p=>p.cy))-MM_H/2-14, maxY = Math.max(...nodes.map(p=>p.cy))+MM_H/2+14;
+  const W = maxX-minX, H = maxY-minY;
+  function fit(){
+    const el=boxRef.current; if(!el) return;
+    const k = Math.min(1.15, Math.max(0.45, Math.min(el.clientWidth/W, el.clientHeight/H)));
+    // the quote stays in view: centred when everything fits, otherwise the map starts at its root
+    const root = nodes.find(p=>p.n.id==="root") || {cx:0, cy:0};
+    const x = W*k <= el.clientWidth ? (el.clientWidth-W*k)/2 - minX*k : (vert ? el.clientWidth/2 - root.cx*k : 12 - minX*k);
+    const y = H*k <= el.clientHeight ? (el.clientHeight-H*k)/2 - minY*k : (vert ? 12 - minY*k : el.clientHeight/2 - root.cy*k);
+    setView({k, x, y});
+  }
+  useEffect(()=>{ fit(); }, [notes.length, collapsed.size, vert]);
+  // pan + pinch (capture only once the finger really moves, so a tap still reaches the bubble)
+  function down(e){ ptrs.current.set(e.pointerId,{x:e.clientX,y:e.clientY}); moved.current=false;
+    if(ptrs.current.size===2){ const [a,b]=[...ptrs.current.values()]; pinch.current={d:Math.hypot(a.x-b.x,a.y-b.y), k:view.k, x:view.x, y:view.y, cx:(a.x+b.x)/2, cy:(a.y+b.y)/2}; } }
+  function move(e){ const prev=ptrs.current.get(e.pointerId); if(!prev) return; const cur={x:e.clientX,y:e.clientY}; ptrs.current.set(e.pointerId,cur);
+    if(ptrs.current.size===2 && pinch.current){ const [a,b]=[...ptrs.current.values()]; const r=boxRef.current.getBoundingClientRect(); const p=pinch.current;
+      const k=Math.min(2.5,Math.max(0.25,p.k*Math.hypot(a.x-b.x,a.y-b.y)/p.d)); const cx=p.cx-r.left, cy=p.cy-r.top;
+      setView({k, x:cx-(cx-p.x)*(k/p.k), y:cy-(cy-p.y)*(k/p.k)}); moved.current=true; return; }
+    const dx=cur.x-prev.x, dy=cur.y-prev.y;
+    if(Math.abs(dx)+Math.abs(dy)>2 && !moved.current){ moved.current=true; try{ boxRef.current.setPointerCapture(e.pointerId); }catch(_){ } }
+    if(moved.current) setView(v=>({...v, x:v.x+dx, y:v.y+dy})); }
+  function up(e){ ptrs.current.delete(e.pointerId); if(ptrs.current.size<2) pinch.current=null; }
+  function wheel(e){ e.preventDefault(); const r=boxRef.current.getBoundingClientRect(); const cx=e.clientX-r.left, cy=e.clientY-r.top;
+    setView(v=>{ const k=Math.min(2.5,Math.max(0.25,v.k*(e.deltaY<0?1.1:0.9))); return {k, x:cx-(cx-v.x)*(k/v.k), y:cy-(cy-v.y)*(k/v.k)}; }); }
+  useEffect(()=>{ const el=boxRef.current; if(!el) return; el.addEventListener("wheel", wheel, {passive:false}); return ()=>el.removeEventListener("wheel", wheel); });
+  const zoom=f=>setView(v=>{ const el=boxRef.current; const cx=el.clientWidth/2, cy=el.clientHeight/2; const k=Math.min(2.5,Math.max(0.25,v.k*f)); return {k, x:cx-(cx-v.x)*(k/v.k), y:cy-(cy-v.y)*(k/v.k)}; });
+  const tap = n => { if(moved.current) return; setSel(n); setReveal(false); };
+  const toggleBranch = id => { if(moved.current) return; setCollapsed(c=>{ const nx=new Set(c); nx.has(id)?nx.delete(id):nx.add(id); return nx; }); };
+  const s = sel; const sn = s && s.type!=="root" ? s : null;
+  const childCount = id => kids(id).length;
+  return ReactDOM.createPortal(<div className="fixed inset-0 z-[60] bg-stone-950 flex flex-col" style={{touchAction:"none"}}>
+    <div className="flex items-center gap-2 px-3 py-2 border-b border-stone-800 bg-stone-900/95" style={{paddingTop:"max(0.5rem, env(safe-area-inset-top))"}}>
+      <div className="flex-1 min-w-0"><div className="font-display font-bold text-stone-100 truncate">🧠 Карта на мислите</div>
+        <div className="font-mono-cal text-[10px] text-stone-500 truncate">{branches(notes.length)} · влачи · щипни · докосни</div></div>
+      <button onClick={()=>zoom(1.25)} aria-label="Увеличи" className="w-9 h-9 rounded-lg border border-stone-700 text-stone-200 text-lg">+</button>
+      <button onClick={()=>zoom(0.8)} aria-label="Намали" className="w-9 h-9 rounded-lg border border-stone-700 text-stone-200 text-lg">−</button>
+      <button onClick={fit} aria-label="Цялата карта" className="w-9 h-9 rounded-lg border border-stone-700 text-stone-200">⤢</button>
+      <button onClick={onClose} aria-label="Затвори" title="Затвори" className="w-9 h-9 rounded-lg bg-stone-800 text-stone-100">✕</button>
+    </div>
+    <div ref={boxRef} className="flex-1 relative overflow-hidden select-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+      style={{backgroundImage:"radial-gradient(rgba(255,255,255,0.05) 1px, transparent 1px)", backgroundSize:`${22*view.k}px ${22*view.k}px`, backgroundPosition:`${view.x}px ${view.y}px`}}>
+      <svg width="100%" height="100%" style={{display:"block"}}>
+        <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+          {links.map((l,i)=>{ const d = vert ? `M${l.x1},${l.y1} C${l.x1},${(l.y1+l.y2)/2} ${l.x2},${(l.y1+l.y2)/2} ${l.x2},${l.y2}` : `M${l.x1},${l.y1} C${(l.x1+l.x2)/2},${l.y1} ${(l.x1+l.x2)/2},${l.y2} ${l.x2},${l.y2}`;
+            return <path key={i} d={d} fill="none" stroke={(MM_COLORS[l.type]||MM_COLORS.later)[1]} strokeOpacity="0.5" strokeWidth="2.2"/>; })}
+          {nodes.map(({n,cx,cy,hidden})=>{ const [bg,fg]=MM_COLORS[n.type]||MM_COLORS.later; const lines=mmLines(label(n), 23); const isSel=s&&s.id===n.id; const cc=childCount(n.id);
+            const tx = vert ? MM_W/2-18 : MM_W/2, ty = vert ? MM_H/2 : 0; // the ± sits on the corner / edge, never over the words
+            return <g key={n.id} transform={`translate(${cx-MM_W/2},${cy-MM_H/2})`}>
+              <g onPointerUp={()=>tap(n)} style={{cursor:"pointer"}}>
+                <rect width={MM_W} height={MM_H} rx="15" fill={bg} stroke={fg} strokeWidth={isSel?3:(n.type==="root"?2:1.2)} strokeOpacity={isSel||n.type==="root"?1:0.7}/>
+                {lines.map((t,i)=><text key={i} x={MM_W/2} textAnchor="middle" y={lines.length===1?MM_H/2+5:20+i*16} fill="#f5f5f4" fontSize="13.5" fontFamily="system-ui, -apple-system, sans-serif" fontWeight={n.type==="root"?700:500}>{t}</text>)}
+              </g>
+              {cc>0 && <g transform={`translate(${MM_W/2+tx},${MM_H/2+ty})`} onPointerUp={e=>{ e.stopPropagation(); toggleBranch(n.id); }} style={{cursor:"pointer"}}>
+                <circle r="12" fill="#0c0a09" stroke={fg} strokeWidth="1.5"/><text x="0" y="4.5" textAnchor="middle" fill={fg} fontSize="12" fontFamily="system-ui">{hidden?`+${hidden}`:"−"}</text></g>}
+            </g>; })}
+        </g>
+      </svg>
+      {notes.length===0 && <div className="absolute inset-x-6 bottom-8 text-center font-read text-sm text-stone-400">Картата расте с всеки въпрос и всяко „Разгледай“ — започни от цитата.</div>}
+    </div>
+    {s && <div className="border-t border-stone-700 bg-stone-900 px-4 pt-3 max-h-[45vh] overflow-y-auto space-y-2 rounded-t-2xl shadow-2xl" style={{touchAction:"auto", paddingBottom:"max(1.25rem, env(safe-area-inset-bottom))"}}>
+      <div className="mx-auto w-10 h-1 rounded-full bg-stone-700"/>
+      <div className="flex items-start gap-2">
+        <div className="flex-1 font-display font-bold text-stone-100 leading-snug">{label(s)}</div>
+        <button onClick={()=>setSel(null)} aria-label="Затвори картата" className="text-stone-400 text-xl leading-none px-1">×</button>
+      </div>
+      {s.type==="root" && <p className="font-read italic text-stone-200">„{cleanQuoteText(rootQuote||"")}“</p>}
+      {sn?.type==="question" && (sn.ref?.answer ? (reveal ? <p className="font-read text-sm text-stone-200 whitespace-pre-line">{sn.ref.answer}</p>
+          : <button onClick={()=>setReveal(true)} className="w-full font-mono-cal text-xs uppercase tracking-wide px-3 py-2.5 rounded-lg border border-sky-700 text-sky-200 bg-sky-950/30">🤔 Спомни си първо · Покажи отговора</button>)
+        : <p className="font-read text-xs text-stone-500">още няма отговор</p>)}
+      {(sn?.type==="later" || sn?.type==="habit") && <p className="font-read text-sm text-stone-300 italic">„{(sn.text||"").slice(0,500)}“</p>}
+      {sn && (sn.type==="explore"||sn.type==="app") && <>
+        {sn.text && <p className="font-read text-xs text-stone-500">от: „{sn.text.slice(0,160)}{sn.text.length>160?"…":""}“</p>}
+        <button onClick={()=>{ onClose(); onOpenInterest(sn.ref); }} className="w-full font-mono-cal text-xs uppercase tracking-wide px-3 py-2.5 rounded-lg bg-amber-600 text-stone-950">Отвори →</button>
+      </>}
+      {childCount(s.id)>0 && <div className="font-mono-cal text-[10px] text-stone-500">{branches(childCount(s.id))} оттук</div>}
+    </div>}
+  </div>, document.body);
+}
 // 🧲 under the curiosity quote: what is puzzling (without the answer) + questions to start from — one tap asks
 function CuriosityHook({c, quote, author, tools}){
   const asked = new Set((tools?.askedQuestions||[]));
@@ -7926,11 +8065,12 @@ function CuriosityHook({c, quote, author, tools}){
     </div>}
   </div>;
 }
-function QuotesPanel({loading,quotes,tuned,onTune,onRemind,remindBusy,reminders,habitTitles,habitLessons,onAsk,laterTools,highlight,topicName,notesCount,onOpenNotes,onExplore,suggestions,suggestionsV,onSuggest,suggestBusy,interestBusy,interestErr,interesting,onOpenInterest}){
+function QuotesPanel({loading,quotes,tuned,onTune,onRemind,remindBusy,reminders,habitTitles,habitLessons,onAsk,laterTools,highlight,topicName,notesCount,onOpenNotes,mindSub,onExplore,suggestions,suggestionsV,onSuggest,suggestBusy,interestBusy,interestErr,interesting,onOpenInterest}){
   if(loading) return <Spinner label="търся подходящи цитати…"/>;
   quotes = (quotes||[]).filter(q=>!/джобс|jobs/i.test(q?.author||"")); // already-saved Steve Jobs entries are hidden too
   if(!quotes.length) return null;
   return <div className="space-y-4">
+    {CURIOSITY_PLAN && mindSub && <MindMapButton sub={mindSub} rootQuote={quotes[0]?.quote} onOpenInterest={onOpenInterest}/>}
     {laterTools && onOpenNotes && notesCount>0 && <button onClick={onOpenNotes}
       className="w-full text-left rounded-lg border border-amber-800 bg-stone-900/60 hover:border-amber-500 px-3 py-2.5 flex items-center justify-between">
       <span className="font-read text-stone-100">📒 Бележки към темата</span>
@@ -8943,6 +9083,7 @@ function NotesPanel({sub,questions,tools,onOpenInterest,onDeleteInterest,onDelet
   shown = filter==="deep" ? shown.sort((a,b)=>b.depth-a.depth || b.at-a.at) : shown.sort((a,b)=>b.at-a.at);
   const maxDepth = Math.max(0, ...notes.map(n=>n.depth));
   return <div className="space-y-4">
+    {CURIOSITY_PLAN && <MindMapButton sub={{...sub, curiosityQuestions:questions}} rootQuote={sub.sourceQuotes?.[0]?.quote} onOpenInterest={onOpenInterest}/>}
     {maxDepth>=2 && <button onClick={()=>setFilter("deep")} className="w-full text-left rounded-lg border border-orange-800 bg-orange-950/20 p-3">
       <div className="font-display text-orange-200 font-bold">🔥 Стигнал си {maxDepth} нива надълбоко</div>
       <div className="font-read text-xs text-orange-300/80">{notes.filter(n=>n.depth>=2).length} бележки над първо ниво — виж ги</div>
