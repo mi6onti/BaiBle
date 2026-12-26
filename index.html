@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-05 · 21:40";
+const APP_VERSION = "2026-12-26 · 15:10";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -229,12 +229,19 @@ function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2
 
 /* ── План по текст ── a pasted article / book excerpt: the whole plan is built ONLY on it ─────────── */
 let SOURCE_TEXT = null; // full text of the open "по текст" plan (all added parts), or null
+let SOURCE_OPEN = false; // 🧲 a curiosity plan started from a prompt: its "source" is only the seed quote — explore freely beyond it
 const SOURCE_MAX = 160000;
 function sourceJoin(parts){ return (parts||[]).map((p,i)=>`[Част ${i+1}${p.title?`: ${p.title}`:""}]\n${p.text}`).join("\n\n"); }
 const NOSRC = "@@NOSOURCE@@"; // prefix: this call does not need the pasted text (e.g. choosing sections)
 function withSource(user){
   if(user.startsWith(NOSRC)) return user.slice(NOSRC.length);
   if(!SOURCE_TEXT) return user;
+  if(SOURCE_OPEN) return `STARTING POINT — this study grows from ONE curiosity quote the learner chose to start with (below). Use it as the thread that connects everything, but explain the WHOLE subject freely and accurately, well beyond the quote. Any QUOTES you give must be real, correctly attributed ones (or clearly marked as an illustration).
+<<<START
+${SOURCE_TEXT}
+START>>>
+
+${user}`;
   const txt = SOURCE_TEXT.length>SOURCE_MAX ? SOURCE_TEXT.slice(0,SOURCE_MAX)+"\n[…]" : SOURCE_TEXT;
   return `SOURCE TEXT — this whole study plan is built ENTIRELY on the text below (an article or a book excerpt the learner pasted). Base every explanation, example, term, question and claim on what this text actually says. You may explain, rephrase and illustrate its ideas, but never present outside facts as if they were in the text, and never contradict it. Any QUOTES must be exact, verbatim passages from this text — never quotes from other people or other sources.
 <<<SOURCE
@@ -269,6 +276,32 @@ function quickPassages(text){
   });
   // a very short last piece of a paragraph joins the one before it
   return out.filter(q=>q.trim()).reduce((acc,q)=>{ if(acc.length && q.length<40 && acc[acc.length-1].length<380) acc[acc.length-1]+=" "+q; else acc.push(q); return acc; }, []);
+}
+// 🧲 ONE quote whose job is to make the learner curious — a seed from which the whole subject unfolds through
+// their own questions and explorations. From a pasted text it is cut verbatim (by sentence numbers); from a prompt
+// it is a real, well-known quote (or, if none fits, a statement clearly marked as Aperture's).
+async function genCuriosityQuote(input, isText){
+  const sents = isText ? sourceSentences(input).slice(0,700) : null;
+  const raw = await callClaudeRaw(NOSRC+(isText
+? `A learner pasted the text below. Pick the ONE passage of it (one sentence, or up to 3 consecutive sentences) that is the best CURIOSITY HOOK for the whole text: surprising, paradoxical, mysterious or provocative — it must make the reader itch to ask "why? how? what does that mean?", and the honest answers to those questions should lead, step by step, to understanding the WHOLE text. It must not give the answers away. Refer to it ONLY by sentence numbers.
+NUMBERED TEXT:
+${sents.map((t,i)=>`[${i+1}] ${t}`).join("\n")}
+`
+: `A learner wants to learn about: """${input}"""
+Choose ONE quote that is the best CURIOSITY HOOK for this subject: surprising, paradoxical, mysterious or provocative — it must make the learner itch to ask "why? how? what does that mean?", and honest answers to those questions should lead, step by step, to understanding the WHOLE subject. It must not give the answers away. Prefer a REAL, well-known quote whose wording and author you are sure of. If no real quote fits well, write one striking sentence yourself and give the author as Aperture — never invent or misattribute a quote.
+`)+`
+Write in the SAME language as the ${isText?"text":"request"} (Cyrillic = BULGARIAN, never Russian). Never use the " character.
+Output EXACTLY:
+###TITLE### a short, intriguing name for this study (3-7 words) ###WHO### ${isText?"who says it in the text, or Из текста":"the author, or Aperture"} ###${isText?"NUMBERS":"QUOTE"}### ${isText?"N or N-M":"the quote"} ###HOOK### one line on what is puzzling here — WITHOUT answering it ###Q1### a question the learner may want to ask first ###Q2### another one ###Q3### another one ###END###`, 900);
+  const f = extractSequentialFields(raw, ["TITLE","WHO",isText?"NUMBERS":"QUOTE","HOOK","Q1","Q2","Q3"]);
+  let quote = "";
+  if(isText){
+    const m = (f.NUMBERS||"").match(/(\d+)\s*(?:[-–—]\s*(\d+))?/);
+    if(m){ let a=+m[1], b=m[2]?+m[2]:a; if(b<a)[a,b]=[b,a]; if(a>=1 && b<=sents.length && b-a<=3) quote = cleanQuoteText(sents.slice(a-1,b).join(" ")); }
+  } else quote = (f.QUOTE||"").trim().replace(/^["„“'«]+|["“”'»]+$/g,"");
+  if(!quote) throw new Error("не успях да намеря цитата");
+  const c = t=>(t||"").trim();
+  return {title:c(f.TITLE)||quickName(input), who:c(f.WHO)||(isText?"Из текста":"Aperture"), quote, hook:c(f.HOOK), questions:[f.Q1,f.Q2,f.Q3].map(c).filter(Boolean)};
 }
 function quickName(text){
   const first = (text||"").trim().split(/\n/)[0].replace(/\s+/g," ").trim();
@@ -2354,7 +2387,7 @@ function Aperture() {
   const [showNewsAreas,setShowNewsAreas] = useState(false);
   const [smartStart,setSmartStart] = useState(false); // Умен режим chosen at the prompt
   const [sourceOverride,setSourceOverride] = useState(null); // null = auto-detect pasted text, true/false = user choice
-  const setPlanData = v => { if(v && !GUEST) setDesktopMode(!!v.desktopMode); PLAN_LEVELS = (v && v.levelNames) || null; SOURCE_TEXT = (v && v.isSource) ? sourceJoin(v.sourceParts) : null; _setPlanData(v); };
+  const setPlanData = v => { if(v && !GUEST) setDesktopMode(!!v.desktopMode); PLAN_LEVELS = (v && v.levelNames) || null; SOURCE_TEXT = (v && v.isSource) ? sourceJoin(v.sourceParts) : null; SOURCE_OPEN = !!(v && v.curiosityOpen); _setPlanData(v); };
   const [desktopMode,setDesktopMode] = useState(false);   // plan shown as a desktop of section "apps"
   const [desktopApp,setDesktopApp]   = useState(null);    // section key of the open app, e.g. "isOverview"
   const [desktopError,setDesktopError] = useState(null);
@@ -2473,6 +2506,28 @@ function Aperture() {
     setCurrentTopic(newTopic); setPlanData(plan); setHierarchy(subs);
     await saveJSON(`plan:${id}`, plan);
     setPendingOpen({i:0, which:"quotes"});
+  }
+
+  async function startCuriosity(input, isText){
+    const t = (input||"").trim(); if(!t) return;
+    setHomeError(null); setSubtopicIdx(null); setSubsubIdx(null); setNodeId(null); setNodeData(null); setHierarchy(null); setPlanData(null);
+    setLevelCheck(null); setSourceOverride(null); setSubtopicOverview(null); setCurrentTopic(null);
+    setTopicOverview({loading:true, levels:[], prompt:"търся цитата, който ще те накара да питаш…"});
+    try{
+      const c = await genCuriosityQuote(t, isText);
+      const q = {quote:c.quote, author:c.who, role:"", speculative:false, pos:1, curiosity:{hook:c.hook, questions:c.questions}};
+      const id = slugify(c.title)+"-"+Date.now().toString(36);
+      const newTopic = {id, name:c.title, prompt:isText?c.title:t, createdAt:Date.now(), isSource:true, quick:true, curiosity:true};
+      const subs = [{name:"Цитатът", overviewLevels:null, byLevel:{}, activeLevel:null, sourceQuotes:[q]}];
+      const seedText = isText ? t : `Тема: ${t}\n\n„${c.quote}“ — ${c.who}`;
+      const plan = {name:c.title, prompt:newTopic.prompt, overviewLevels:[], byLevel:{1:subs}, activeLevel:1, isSource:true, quick:true, curiosity:true,
+        ...(isText?{}:{curiosityOpen:true}), sourceParts:[{title:c.title, text:seedText, addedAt:Date.now()}]};
+      setTopicInput(""); setTopicOverview(null);
+      const next=[newTopic,...topics]; setTopics(next); saveJSON("topics",next);
+      setCurrentTopic(newTopic); setPlanData(plan); setHierarchy(subs);
+      await saveJSON(`plan:${id}`, plan);
+      setPendingOpen({i:0, which:"quotes"});
+    }catch(e){ setTopicOverview(null); setHomeError(`Грешка: ${e.message}`); }
   }
 
   async function startTopic(prompt, asSource) {
@@ -4544,6 +4599,7 @@ function Aperture() {
     };
     return {
       ask:(q, text, label, srcId)=>askCuriosityQuestion(q, null, text, label, srcId, sIdx),
+      askedQuestions:(sub?.curiosityQuestions||[]).map(x=>x.q),
       habit:(text, label, srcId, title, lesson)=>addReminder(sIdx, text, label, title, lesson, srcId),
       suggestHabit,
       later:(text, label, srcId)=>addLater(text, label, srcId, sIdx),
@@ -5373,7 +5429,7 @@ function Aperture() {
               onBack={()=>{setShowNewsAreas(false);setHomeError(null);}}/>
           ):!currentTopic?(
             <HomeScreen topicInput={topicInput} setTopicInput={setTopicInput}
-              onStart={()=>startTopic(topicInput, sourceOverride ?? looksLikeSourceText(topicInput))} onQuick={()=>startQuick(topicInput)} smartStart={smartStart} onToggleSmartStart={()=>setSmartStart(v=>!v)} asSource={sourceOverride ?? looksLikeSourceText(topicInput)} onToggleSource={()=>setSourceOverride(!(sourceOverride ?? looksLikeSourceText(topicInput)))} topics={activeTopics} deletedTopics={deletedTopics}
+              onStart={()=>startTopic(topicInput, sourceOverride ?? looksLikeSourceText(topicInput))} onQuick={()=>startQuick(topicInput)} onCuriosity={()=>startCuriosity(topicInput, sourceOverride ?? looksLikeSourceText(topicInput))} smartStart={smartStart} onToggleSmartStart={()=>setSmartStart(v=>!v)} asSource={sourceOverride ?? looksLikeSourceText(topicInput)} onToggleSource={()=>setSourceOverride(!(sourceOverride ?? looksLikeSourceText(topicInput)))} topics={activeTopics} deletedTopics={deletedTopics}
               onResume={resumeTopic} onOpenNews={()=>{setHomeError(null);setShowNewsAreas(true);}} error={homeError}
               onDelete={softDeleteTopic} onRestore={restoreTopic}
               showTrash={showTrash} setShowTrash={setShowTrash}/>
@@ -5574,7 +5630,7 @@ function Aperture() {
 }
 
 /* ── Screens ─────────────────────────────────────────────────────────── */
-function HomeScreen({topicInput,setTopicInput,onStart,onQuick,topics,deletedTopics,onResume,onOpenNews,smartStart,onToggleSmartStart,asSource,onToggleSource,error,onDelete,onRestore,showTrash,setShowTrash}){
+function HomeScreen({topicInput,setTopicInput,onStart,onQuick,onCuriosity,topics,deletedTopics,onResume,onOpenNews,smartStart,onToggleSmartStart,asSource,onToggleSource,error,onDelete,onRestore,showTrash,setShowTrash}){
   return <div className="space-y-8">
     <div>
       <h1 className="font-display text-2xl font-bold text-stone-100 mb-1">Какво искаш да научиш?</h1>
@@ -5597,6 +5653,11 @@ function HomeScreen({topicInput,setTopicInput,onStart,onQuick,topics,deletedTopi
       className="-mt-5 flex items-center gap-1.5 font-mono-cal text-xs uppercase tracking-wide px-3 py-1.5 rounded border w-fit border-amber-600 text-amber-200 bg-amber-950/30 hover:bg-amber-900/40">
       ⚡ Бързо: само цитати
       <span className="normal-case tracking-normal text-[10px] text-stone-400">без теми и нива — текстът директно на цитати</span>
+    </button>}
+    {onCuriosity && topicInput.trim().length>=3 && <button onClick={onCuriosity}
+      className="-mt-5 flex items-center gap-1.5 font-mono-cal text-xs uppercase tracking-wide px-3 py-1.5 rounded border w-fit border-fuchsia-600 text-fuchsia-200 bg-fuchsia-950/30 hover:bg-fuchsia-900/40">
+      🧲 Един цитат за любопитство
+      <span className="normal-case tracking-normal text-[10px] text-stone-400">твоите въпроси водят ученето</span>
     </button>}
     {onToggleSmartStart && <button onClick={onToggleSmartStart}
       className={`-mt-5 flex items-center gap-1.5 font-mono-cal text-xs uppercase tracking-wide px-3 py-1.5 rounded border w-fit ${smartStart?"border-violet-500 text-violet-300 bg-violet-950/30":"border-stone-700 text-stone-400 hover:border-violet-500 hover:text-violet-300"}`}>
@@ -7852,6 +7913,19 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,topicLevel,habitTools,excl
     </div>}
   </div>;
 }
+// 🧲 under the curiosity quote: what is puzzling (without the answer) + questions to start from — one tap asks
+function CuriosityHook({c, quote, author, tools}){
+  const asked = new Set((tools?.askedQuestions||[]));
+  return <div className="mt-3 rounded border border-fuchsia-900/60 bg-fuchsia-950/20 p-3 space-y-2">
+    {c.hook && <div className="font-read text-sm text-fuchsia-100">🧲 {c.hook}</div>}
+    {c.questions?.length>0 && tools?.ask && <div className="space-y-1.5">
+      <div className="font-mono-cal text-[10px] uppercase tracking-wide text-fuchsia-300/80">Започни с въпрос — или задай свой с ❓</div>
+      <div className="flex flex-wrap gap-1.5">{c.questions.map((qq,i)=>(
+        <button key={i} onClick={()=>tools.ask(qq, quote, `Цитат · ${author||"Из текста"}`, null)} disabled={asked.has(qq)}
+          className="text-left font-read text-xs px-2.5 py-1.5 rounded-lg border border-fuchsia-800 text-fuchsia-100 hover:border-fuchsia-400 disabled:opacity-50">{asked.has(qq)?"✓ ":"❓ "}{qq}</button>))}</div>
+    </div>}
+  </div>;
+}
 function QuotesPanel({loading,quotes,tuned,onTune,onRemind,remindBusy,reminders,habitTitles,habitLessons,onAsk,laterTools,highlight,topicName,notesCount,onOpenNotes,onExplore,suggestions,suggestionsV,onSuggest,suggestBusy,interestBusy,interestErr,interesting,onOpenInterest}){
   if(loading) return <Spinner label="търся подходящи цитати…"/>;
   quotes = (quotes||[]).filter(q=>!/джобс|jobs/i.test(q?.author||"")); // already-saved Steve Jobs entries are hidden too
@@ -7875,6 +7949,7 @@ function QuotesPanel({loading,quotes,tuned,onTune,onRemind,remindBusy,reminders,
           <ItemTitle text={q.quote} className="font-display text-base font-bold text-pink-200 mb-1.5 leading-snug"/>
           <p className="font-read text-stone-100 leading-relaxed text-lg italic">„{cleanQuoteText(q.quote)}“</p>
           <div className="mt-2 font-mono-cal text-xs text-pink-400">— {q.author}{q.role?`, ${q.role}`:""}</div>
+          {q.curiosity && <CuriosityHook c={q.curiosity} quote={q.quote} author={q.author} tools={laterTools}/>}
           {laterTools ? <ItemTools text={q.quote} label={`Цитат · ${q.author||"Из текста"}`} srcId={null} tools={laterTools}/> : <>
           <RemindButton quote={q.quote} refText={q.author} onRemind={onRemind} remindBusy={remindBusy} reminders={reminders} title={habitTitles?.[q.quote]} lesson={habitLessons?.[q.quote]}/>
           {onAsk && <QuoteAsk quote={q.quote} onAsk={onAsk}/>}</>}
