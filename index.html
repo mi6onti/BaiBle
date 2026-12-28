@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-26 · 21:00";
+const APP_VERSION = "2026-12-28 · 15:40";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -1098,7 +1098,7 @@ Output EXACTLY: ###KIND### REAL or ORIGINAL ###TITLE### title ###AUTHOR### autho
 // План по текст → Цитати: for each quote, the section types that would genuinely illuminate THAT quote
 const QUOTE_EXPLORE_EXCLUDED = ["isQuotes","isSimulation","isAppIdeas","isInvestment","isPrediction","isPreface","isNext","isInception"];
 async function genQuoteSuggestions(topicLabel, subtopicName, quotes, ctx){
-  const pool = PODCAST_DEFAULT_ORDER.filter(k=>!QUOTE_EXPLORE_EXCLUDED.includes(k) && !["isInterview","isSocratic"].includes(k)); // those two live in the 🪞 Рефлексия menu
+  const pool = PODCAST_DEFAULT_ORDER.filter(k=>!QUOTE_EXPLORE_EXCLUDED.includes(k) && !["isInterview","isSocratic","isActionPlan"].includes(k)); // those live in the 🪞 Рефлексия menu
   const menu = pool.map(k=>`${k} — ${PODCAST_SECTIONS[k][0]}: ${PODCAST_SECTIONS[k][1]}`).join("\n");
   const raw = await callClaudeRaw(NOSRC+
 `A learner reads ${quotes.length===1?"a quote":"quotes"} from a text (plan "${topicLabel}", topic "${subtopicName}") and wants to explore single quotes deeper through one of the sections below — e.g. a Timeline of just that quote's idea, or a Comparison of that quote with other views.
@@ -1111,7 +1111,6 @@ Menu (KEY — name: what it contains) — choose ONLY from these:
 ${menu}
 ALSO, App Store: for EACH quote suggest 1 or 2 tiny APPS (not in the menu). An app is a GENERAL, reusable tool with ONE concrete purpose — it would work just as well on any other quote, idea, topic or life situation; this quote is only the first thing it is used on. Think of the kind of tool that fits this quote best (practise an idea, decide with it, apply it to a real situation, test understanding, translate old words to today, see something in contrast) — but the app's name and purpose must be general and must NOT mention this quote or its content. Not games for fun, not a plain essay. The app will be built freely with its own interface (anything a small web app can do: sliders, timelines to arrange, sorting, matching, a decision wheel, a guided dialogue, a tracker…) — choose the interaction that serves the purpose best, but keep it simple and meaningful.
 For each app give: an emoji icon, an app-like general name (1-3 words, like a real app: „Днешен превод“, „Решение за 30 сек“, „Тест на разбирането“), the word free as its kind, its general purpose in one short sentence (what it does with ANY input and how you interact with it), and a HOOK — one intriguing sentence on how exactly THIS quote and this topic connect with the app (what the learner will discover by running it on this quote; specific, sparks curiosity).
-ALSO, a habit: for EACH item decide whether it can honestly inspire a habit for everyday LIFE (work, relationships, health, money, stress, family, decisions — not about reading or studying). Find what it can TEACH, then one concrete habit that grows directly from that lesson (3-8 words, what you will actually do and ideally in which moment). If the link would be forced, answer NONE. Write it as: QUOTE_NUMBER | HABIT | lesson (3-8 words) | habit title — or QUOTE_NUMBER | HABIT | NONE.
 Output one line per choice in the form QUOTE_NUMBER | KEY | catchy title, and for your apps QUOTE_NUMBER | APP | emoji | app name | kind | purpose | hook — nothing else, wrapped exactly like this: ###PLAN###the lines###PLAN_END###`, Math.min(2400, 300+500*quotes.length));
   const out = {};
   for(const line of extractField(raw,"PLAN").split("\n")){
@@ -7823,19 +7822,31 @@ function InterestingPanel({entries,onOpen,onDelete}){
     ))}
   </div>;
 }
-const REFLECT_KEYS = ["isInterview","isSocratic"];
-const REFLECT_HINT = {isInterview:"подкаст: водещ и гост разговарят за това", isSocratic:"въпроси, които те водят сам до отговора"};
+const REFLECT_KEYS = ["isInterview","isSocratic","isActionPlan"];
+const REFLECT_HINT = {isInterview:"подкаст: водещ и гост разговарят за това", isSocratic:"въпроси, които те водят сам до отговора", isActionPlan:"какво да направиш на етапи"};
+// 💡 Разгледай — options in groups. Everything not listed here (Речник, Общ преглед, Примери, Енциклопедия, Сравнения,
+// Poetry, Learn from Bible) stays on top, ungrouped. Rework and the habit live in 🪞 Рефлексия.
+const EXPLORE_GROUPS = [
+  {id:"res",  label:"📚 Ресурси",       keys:["isResources","isBooks","isShopping"]},
+  {id:"hist", label:"🕰 История",       keys:["isBefore","isTimeline","isButterfly"]},
+  {id:"fun",  label:"🎉 Забавни",       keys:["isExperiments","isConfession","isHumor"]},
+  {id:"play", label:"🎮 Игри и тест",   keys:["isGames","isTest"]},
+];
+const GROUPED_KEYS = EXPLORE_GROUPS.flatMap(g=>g.keys);
 const REFLECT_CACHE = {};
 async function genReflectTitles(item, here){
   const raw = await callClaudeRaw(NOSRC+`A learner reflects on this item:
 """${(item||"").slice(0,900)}"""
-${here?`(it is part of „${here}“)\n`:""}Write two titles, in the SAME language as the item (Cyrillic = BULGARIAN), each 3-8 words, like the name of a podcast episode / a magazine article, specific to THIS item, honest, no clickbait, no quotes, no emoji:
+${here?`(it is part of „${here}“)\n`:""}Write, in the SAME language as the item (Cyrillic = BULGARIAN), titles of 3-8 words, like the name of a podcast episode / a magazine article, specific to THIS item, honest, no clickbait, no quotes, no emoji:
 1) a PODCAST episode where a host interviews a guest about the personal side of this item;
-2) a SOCRATIC dialogue — guiding questions that lead the learner to understand it by themselves.
-Output EXACTLY: ###POD### title ###SOC### title ###END###`, 200);
-  const f = extractSequentialFields(raw, ["POD","SOC"]);
+2) a SOCRATIC dialogue — guiding questions that lead the learner to understand it by themselves;
+3) a REWORK — a concrete step-by-step plan of what the learner could actually DO with this in life.
+4) a HABIT: decide whether this item can honestly inspire an everyday-life habit (work, relationships, health, money, stress, family, decisions — not reading or studying). If yes: the LESSON it teaches (3-8 words) and the habit itself (3-8 words, what you will do and ideally when). If the link would be forced, write NONE for both.
+Output EXACTLY: ###POD### title ###SOC### title ###RW### title ###HL### lesson or NONE ###HT### habit or NONE ###END###`, 320);
+  const f = extractSequentialFields(raw, ["POD","SOC","RW","HL","HT"]);
   const c = t=>(t||"").trim().replace(/^["„“']+|["“”']+$/g,"");
-  return {isInterview:c(f.POD), isSocratic:c(f.SOC)};
+  const none = t=>/^(NONE|НЯМА)\b/i.test(c(t)) || !c(t);
+  return {isInterview:c(f.POD), isSocratic:c(f.SOC), isActionPlan:c(f.RW), habit: none(f.HT) ? (f.HT===undefined ? null : {none:true}) : {title:c(f.HT), lesson: none(f.HL) ? "" : c(f.HL)}};
 }
 function QuoteExplorer({q,srcId,startOpen,onlyReflect,topicLevel,habitTools,exclude,onExplore,suggestions,suggestionsV,onSuggest,suggestBusy,interestBusy,interestErr,interesting,onOpenInterest}){
   const [open,setOpen] = useState(!!startOpen);
@@ -7853,6 +7864,18 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,topicLevel,habitTools,excl
     // inside a Речник (or same title as here): the title is written by the AI after the content is made — like an article name
     return {key:"isGlossary", catchy:"", autoTitle:true, hint: inside||sameAsHere ? "думите в това обяснение" : "ключовите думи тук"};
   }
+  // grouping of the AI-chosen options
+  const [openGroups,setOpenGroups] = useState(()=>new Set());
+  const toggleGroup = id => setOpenGroups(o=>{ const n=new Set(o); n.has(id)?n.delete(id):n.add(id); return n; });
+  const usable = keysOk.filter(x=>typeof x!=="string" && x.key!=="isHabit" && !REFLECT_KEYS.includes(x.key)
+    && !(exclude && (exclude.key===x.key && (x.key!=="isCustomApp" || normT(x.catchy)===normT(exclude.catchy))))
+    && !(exclude && x.catchy && normT(x.catchy)===normT(exclude.catchy)));
+  const mainOpts = [...(topicLevel ? [keysOk.find(x=>typeof x!=="string" && x.key==="isOverview") || {key:"isOverview", catchy:"Голямата картина на темата"}] : []),
+    glossaryChip(), // 📖 Речник is ALWAYS offered — also for one item inside a Речник
+    ...usable.filter(x=>x.key!=="isCustomApp" && x.key!=="isGlossary" && !(topicLevel && x.key==="isOverview") && !GROUPED_KEYS.includes(x.key))];
+  const groupSug = g => usable.filter(x=>g.keys.includes(x.key));
+  const appOpts = [...usable.filter(x=>x.key==="isCustomApp"),
+    ...MY_APPS.filter(a=>!keysOk.some(x=>typeof x!=="string" && x.key==="isCustomApp" && x.catchy===a.name)).map(a=>({key:"isCustomApp", catchy:a.name, instr:a.purpose, icon:a.icon, kind:a.kind, mine:true}))];
   // one option chip (section / app / habit) — used by the main list and by the 🪞 Рефлексия menu
   const chip = x=>{
         const k = typeof x==="string" ? x : x.key, catchy = typeof x==="string" ? "" : (x.catchy||"");
@@ -7894,21 +7917,36 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,topicLevel,habitTools,excl
   // 🪞 Рефлексия as its own button in the tool row (next to ❓ / 💡 / 🔖): only the reflection options
   if(onlyReflect) return <div className="mt-2 flex flex-wrap gap-2 pl-2 border-l border-violet-900/60">
     {reflectBusy ? <span className="flex items-center gap-1 text-xs text-stone-400 font-mono-cal"><Loader2 size={12} className="animate-spin"/> подбирам въпросите за размисъл…</span>
-      : REFLECT_KEYS.map(k=>({key:k, catchy:(reflectTitles||{})[k]||"", autoTitle:!(reflectTitles||{})[k], hint:REFLECT_HINT[k]})).map(chip)}
+      : <>{REFLECT_KEYS.map(k=>({key:k, catchy:(reflectTitles||{})[k]||"", autoTitle:!(reflectTitles||{})[k], hint:REFLECT_HINT[k]})).map(chip)}
+          {habitTools && (reflectTitles?.habit?.none
+            ? <span className="w-full font-read text-xs text-stone-500">🌱 Тук няма смислена връзка с навик.</span>
+            : <HabitChip key="habit" x={{key:"isHabit", catchy:reflectTitles?.habit?.title||"", lesson:reflectTitles?.habit?.lesson||""}} q={q} srcId={srcId} tools={habitTools}/>)}</>}
     {interestErr && interestErr.quote===q.quote && <span className="w-full font-read text-xs text-red-300">⚠ {interestErr.msg} — опитай пак.</span>}
   </div>;
   return <div className="mt-2">
     {!startOpen && <button onClick={toggle} className={`inline-flex items-center gap-1 font-mono-cal text-[11px] uppercase tracking-wide px-2 py-1 rounded border ${open?"border-yellow-600 text-yellow-300":"border-stone-700 text-stone-400 hover:border-yellow-600 hover:text-yellow-300"}`}>💡 Разгледай цитата {open?"▴":"▾"}</button>}
     {open && <div className="mt-2 flex flex-wrap gap-2">
       {(!keys || legacy) && mineBusy && <span className="w-full flex items-center gap-1 text-xs text-stone-400 font-mono-cal"><Loader2 size={12} className="animate-spin"/> подбирам подходящите секции…</span>}
-      {(keysOk.length || !mineBusy) && [...(topicLevel ? [keysOk.find(x=>typeof x!=="string" && x.key==="isOverview") || {key:"isOverview", catchy:"Голямата картина на темата"}] : []),
-        ...(habitTools ? [keysOk.find(x=>typeof x!=="string" && x.key==="isHabit") || {key:"isHabit"}] : []),
-        // 📖 Речник is ALWAYS offered — also for one item inside a Речник (then it is about that item's own words)
-        glossaryChip(),
-        ...keysOk.filter(x=>!(topicLevel && typeof x!=="string" && x.key==="isOverview") && !(typeof x!=="string" && x.key==="isHabit") && !(typeof x!=="string" && x.key==="isGlossary")
-          && !(exclude && typeof x!=="string" && (exclude.key===x.key && (x.key!=="isCustomApp" || normT(x.catchy)===normT(exclude.catchy))))
-          && !(exclude && typeof x!=="string" && x.catchy && normT(x.catchy)===normT(exclude.catchy))
-          && !(typeof x!=="string" && REFLECT_KEYS.includes(x.key))), ...MY_APPS.filter(a=>!keysOk.some(x=>typeof x!=="string" && x.key==="isCustomApp" && x.catchy===a.name)).map(a=>({key:"isCustomApp", catchy:a.name, instr:a.purpose, icon:a.icon, kind:a.kind, mine:true}))].map(chip)}
+      {(keysOk.length || !mineBusy) && <>
+        {mainOpts.map(chip)}
+        {EXPLORE_GROUPS.map(g=>{ const sug = groupSug(g), rest = g.keys.filter(k=>!sug.some(x=>x.key===k) && !(exclude && exclude.key===k));
+          if(!sug.length && !rest.length) return null;
+          const op = openGroups.has(g.id);
+          return <div key={g.id} className="w-full">
+            <button onClick={()=>toggleGroup(g.id)} className={`inline-flex items-center gap-1.5 font-mono-cal text-[11px] uppercase tracking-wide px-3 py-1.5 rounded-lg border ${op?"border-yellow-600 text-yellow-200 bg-yellow-950/20":"border-stone-700 text-stone-300 hover:border-yellow-600"}`}>
+              {g.label}{sug.length>0 && <span className="normal-case tracking-normal text-[10px] text-yellow-400">· {sug.length} подходящ{sug.length===1?"а":"и"}</span>} {op?"▴":"▾"}</button>
+            {op && <div className="mt-2 flex flex-wrap gap-2 pl-2 border-l border-yellow-900/60">
+              {sug.map(chip)}
+              {rest.length>0 && <>{sug.length>0 && <span className="w-full font-mono-cal text-[10px] uppercase tracking-wide text-stone-500">още от групата</span>}
+                {rest.map(k=>({key:k, catchy:"", autoTitle:true, hint:(()=>{ const d=(PODCAST_SECTIONS[k]?.[1]||"").split(/\.\s/)[0]; return d.length>80 ? d.slice(0,78).replace(/\s\S*$/,"")+"…" : d; })()})).map(chip)}</>}
+            </div>}
+          </div>; })}
+        {(appOpts.length>0) && <div className="w-full">
+          <button onClick={()=>toggleGroup("apps")} className={`inline-flex items-center gap-1.5 font-mono-cal text-[11px] uppercase tracking-wide px-3 py-1.5 rounded-lg border ${openGroups.has("apps")?"border-yellow-600 text-yellow-200 bg-yellow-950/20":"border-stone-700 text-stone-300 hover:border-yellow-600"}`}>
+            📱 Приложения <span className="normal-case tracking-normal text-[10px] text-yellow-400">· {appOpts.length}</span> {openGroups.has("apps")?"▴":"▾"}</button>
+          {openGroups.has("apps") && <div className="mt-2 flex flex-wrap gap-2 pl-2 border-l border-yellow-900/60">{appOpts.map(chip)}</div>}
+        </div>}
+      </>}
       {interestErr && interestErr.quote===q.quote && <span className="w-full font-read text-xs text-red-300">⚠ {interestErr.msg} — опитай пак.</span>}
       {keys && <span className="w-full font-read text-[11px] text-stone-500">Можеш да пуснеш няколко наведнъж и да продължиш да четеш — готовото отива в {SOURCE_TEXT?"„Бележки“":"„Интересно“"}; ✓ = вече е там.</span>}
     </div>}
