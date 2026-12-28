@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-28 · 19:45";
+const APP_VERSION = "2026-12-28 · 21:05";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -830,6 +830,7 @@ async function callClaudeRaw(user, maxTokens=1500, attempt=0, cap=4000) {
     throw new Error(`[fetch] ${e.message}`);
   }
   if(res.status===429&&attempt<3){await sleep(1500*(attempt+1));return callClaudeRaw(user,maxTokens,attempt+1,cap);}
+  if(res.status===546&&attempt<1&&maxTokens<=2500){await sleep(1500);return callClaudeRaw(user,maxTokens,attempt+1,cap);} // proxy out of resources: one more try for short calls
   let data;
   try{data=await res.json();}catch(e){
     if(attempt<3){await sleep(700*(attempt+1));return callClaudeRaw(user,maxTokens,attempt+1,cap);}
@@ -4497,7 +4498,7 @@ function Aperture() {
     }
     (sub.curiosityQuestions||[]).filter(q=>q.answer).forEach(q=>parts.push(`Q: ${q.q}\nA: ${q.answer}`));
     (sub.reminders||[]).forEach(r=>parts.push(`HABIT: ${r.title||""}${r.lesson?` — ${r.lesson}`:""}`));
-    return parts.join("\n\n").slice(0, 40000);
+    return parts.filter(Boolean).slice(0, 80); // 📰 blocks — the article is written from them in small steps
   }
   async function exploreQuote(quote, author, key, catchy, extra){
     const subIdx = extra?.subIdx ?? subtopicIdx, sub = (hierRef.current||hierarchy)?.[subIdx];
@@ -8082,35 +8083,71 @@ function flattenNodeText(nd, cap=3000){
   walk(nd);
   return out.join("\n").slice(0,cap);
 }
-async function genArticleStructure(topicName, planName, material){
-  const raw = await callClaudeRaw(NOSRC+`Turn the study material below into ONE excellent, well-structured web ARTICLE about „${topicName}“${planName&&planName!==topicName?` (part of „${planName}“)`:""} — written for people, and clear for search engines.
-Rules:
-- Use ONLY what the material says (you may reorder, merge, cut repetition and smooth the language). Do not invent facts, numbers or quotes.
-- Quotes marked QUOTE must stay word for word, as > blockquote lines with — author on the next line.
-- Write in the SAME language as the material (Cyrillic = BULGARIAN, never Russian).
-- Clear H2/H3 headings that a person would actually search for; short paragraphs; lists where they help.
-- Never use the " character.
-MATERIAL:
-${material}
+// Written in small steps: one long answer would run past the proxy's time limit (that is the "546 WORKER_RESOURCE_LIMIT").
+// 1) a plan: title, meta, lead, the H2 outline (each heading names the material blocks it uses), takeaways
+// 2) each section on its own, 3 at a time   3) FAQ + glossary. Every call stays small.
+const ART_LANG = `Write in the SAME language as the material (Cyrillic = BULGARIAN, never Russian). Never use the " character. Do not invent facts, numbers or quotes.`;
+async function genArticleStructure(topicName, planName, blocks, onStep){
+  const B = blocks.map((t,i)=>({n:i+1, t}));
+  const digest = B.map(b=>`[${b.n}] ${b.t.replace(/\s+/g," ").slice(0,350)}`).join("\n").slice(0,16000);
+  onStep?.("AI прави плана на статията…");
+  const plan = await callClaudeRaw(NOSRC+`You are planning ONE excellent web article about „${topicName}“${planName&&planName!==topicName?` (part of „${planName}“)`:""} from the study material below (numbered blocks, shortened). The article is for people first and must be clear for search engines.
+${ART_LANG}
+MATERIAL (shortened):
+${digest}
 
-Output EXACTLY these blocks, nothing before or after:
+Output EXACTLY:
 ###TITLE### the article title (50-65 characters)
 ###SLUG### url-slug in latin letters, words joined with -
-###DESC### meta description, 140-160 characters, inviting, no quotes
+###DESC### meta description, 140-160 characters, no quotes
 ###KEYWORDS### 5-8 key phrases, comma separated
 ###LEAD### 2-3 sentence opening paragraph
-###BODY### the article in simple markdown: ## heading, ### subheading, paragraphs, - list items, > quote lines, **bold**
-###FAQ### 3-6 lines, each: Q: question || A: answer (from the material)
-###GLOSSARY### 0-8 lines, each: term || short definition (only terms the material explains)
-###TAKEAWAYS### 3-5 lines starting with - (the key things to remember)
-###END###`, 7000, 0, 9000);
-  const f = extractSequentialFields(raw, ["TITLE","SLUG","DESC","KEYWORDS","LEAD","BODY","FAQ","GLOSSARY","TAKEAWAYS"]);
-  if(!(f.BODY||"").trim()) throw new Error("не успях да подредя статията");
+###OUTLINE### 3-7 lines, in reading order, each: H2 heading a person would search for || block numbers it uses, e.g. 2, 5, 7
+###TAKEAWAYS### 3-5 lines starting with -
+###END###`, 1400, 0, 2200);
+  const f = extractSequentialFields(plan, ["TITLE","SLUG","DESC","KEYWORDS","LEAD","OUTLINE","TAKEAWAYS"]);
   const lines = t => (t||"").split("\n").map(x=>x.trim()).filter(Boolean);
+  let outline = lines(f.OUTLINE).map(l=>{ const [h,nums=""] = l.split("||"); return {h:h.replace(/^[-#\d.\s]+/,"").trim(), use:(nums.match(/\d+/g)||[]).map(Number).filter(n=>n>=1&&n<=B.length)}; }).filter(o=>o.h);
+  if(!outline.length) throw new Error("не успях да направя плана на статията");
+  const usedAll = new Set(outline.flatMap(o=>o.use));
+  outline.forEach(o=>{ if(!o.use.length) o.use = B.filter(b=>!usedAll.has(b.n)).slice(0,4).map(b=>b.n); });
+  // 2) sections
+  const writeSection = async (o, i) => {
+    const mat = o.use.map(n=>`[${n}] ${B[n-1].t}`).join("\n\n").slice(0,7000);
+    const others = outline.map(x=>x.h).filter(h=>h!==o.h).join(" | ");
+    const raw = await callClaudeRaw(NOSRC+`Write ONE section of the article „${(f.TITLE||topicName).trim()}“: the section „${o.h}“ (it is section ${i+1} of ${outline.length}; the other sections are: ${others} — do not cover those).
+${ART_LANG}
+Use only this material:
+${mat}
+
+Write 150-400 words in simple markdown: paragraphs, ### subheadings if useful, - list items, **bold**. Lines marked QUOTE in the material may be used as > quote lines, word for word, with — author on the next line. Do NOT write the ## heading itself. Output only the section text.`, 1500, 0, 2200);
+    return `## ${o.h}\n${(raw||"").replace(/^##\s.*\n/,"").trim()}`;
+  };
+  const sections = new Array(outline.length); let done = 0;
+  const queue = outline.map((o,i)=>i);
+  const worker = async () => { while(queue.length){ const i = queue.shift();
+    try{ sections[i] = await writeSection(outline[i], i); }catch(e){ try{ sections[i] = await writeSection(outline[i], i); }catch(_){ sections[i] = ""; } }
+    onStep?.(`пиша разделите · ${++done}/${outline.length}…`); } };
+  onStep?.(`пиша разделите · 0/${outline.length}…`);
+  // 3) FAQ + glossary, alongside the sections
+  const qa = B.filter(b=>/^Q: /.test(b.t) || /^## (Речник|Glossary)/.test(b.t)).map(b=>b.t).join("\n\n").slice(0,6000) || digest.slice(0,5000);
+  const extrasP = callClaudeRaw(NOSRC+`From this study material about „${topicName}“, write a FAQ and a glossary for a web article.
+${ART_LANG}
+MATERIAL:
+${qa}
+
+Output EXACTLY:
+###FAQ### 3-6 lines, each: Q: question || A: answer (1-3 sentences, from the material)
+###GLOSSARY### 0-8 lines, each: term || short definition (only terms the material explains)
+###END###`, 1200, 0, 1800).catch(()=>"");
+  await Promise.all([worker(), worker(), worker()]);
+  const ex = extractSequentialFields(await extrasP, ["FAQ","GLOSSARY"]);
+  const body = sections.filter(Boolean).join("\n\n");
+  if(!body.trim()) throw new Error("не успях да напиша разделите");
   return {
-    title:(f.TITLE||topicName).trim(), slug:(f.SLUG||"").trim(), desc:(f.DESC||"").trim(), keywords:(f.KEYWORDS||"").trim(), lead:(f.LEAD||"").trim(), body:(f.BODY||"").trim(),
-    faq: lines(f.FAQ).map(l=>{ const m=l.match(/^Q:\s*(.+?)\s*\|\|\s*A:\s*(.+)$/i); return m?{q:m[1],a:m[2]}:null; }).filter(Boolean),
-    glossary: lines(f.GLOSSARY).map(l=>{ const p=l.split("||"); return p.length>=2?{term:p[0].trim().replace(/^-\s*/,""), def:p.slice(1).join("||").trim()}:null; }).filter(Boolean),
+    title:(f.TITLE||topicName).trim(), slug:(f.SLUG||"").trim(), desc:(f.DESC||"").trim(), keywords:(f.KEYWORDS||"").trim(), lead:(f.LEAD||"").trim(), body,
+    faq: lines(ex.FAQ).map(l=>{ const m=l.match(/^Q:\s*(.+?)\s*\|\|\s*A:\s*(.+)$/i); return m?{q:m[1],a:m[2]}:null; }).filter(Boolean),
+    glossary: lines(ex.GLOSSARY).map(l=>{ const p2=l.split("||"); return p2.length>=2?{term:p2[0].trim().replace(/^-\s*/,""), def:p2.slice(1).join("||").trim()}:null; }).filter(Boolean),
     takeaways: lines(f.TAKEAWAYS).map(l=>l.replace(/^[-•*]\s*/,"")).filter(Boolean),
   };
 }
@@ -8302,14 +8339,13 @@ function ExportArticleButton({getMaterial, topicName, planName}){
   async function run(){
     setSt({busy:true, step:"събирам съдържанието на темата…"});
     try{
-      const material = await getMaterial();
-      if(!material || material.length<200) throw new Error("темата още няма достатъчно съдържание — разгледай я или задай въпроси първо");
-      setSt({busy:true, step:"AI подрежда статията…"});
-      const a = await genArticleStructure(topicName, planName, material);
+      const blocks = await getMaterial();
+      if(!blocks || blocks.join(" ").length<200) throw new Error("темата още няма достатъчно съдържание — разгледай я или задай въпроси първо");
+      const a = await genArticleStructure(topicName, planName, blocks, step=>setSt({busy:true, step}));
       const pkg = buildArticleFiles(a, {planName});
       setSt({pkg, a});
       try{ await downloadArticleZip(pkg); }catch(e){ setSt({pkg, a, zipErr:e.message}); }
-    }catch(e){ setSt({err:e.message}); }
+    }catch(e){ setSt({err: /546|WORKER_RESOURCE_LIMIT|504|timeout/i.test(e.message) ? "сървърът не издържа заявката — опитай пак след малко" : e.message}); }
   }
   return <div className="rounded-lg border border-sky-900/60 bg-sky-950/10 px-3 py-2.5 space-y-2">
     <button onClick={run} disabled={st?.busy} className="w-full text-left flex items-center justify-between gap-2 disabled:opacity-70">
