@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-28 · 17:10";
+const APP_VERSION = "2026-12-28 · 19:45";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -4481,6 +4481,24 @@ function Aperture() {
       mutateSub(subName, s2=>({...s2, interesting:(s2.interesting||[]).map(e=>e.id===eid ? {...e, games:[...(e.games||[]), want]} : e)}));
     }
   }, [interestOpen, nodeData, loadingL, nodeId]);
+  // 📰 all the topic's material, as text, for the article export
+  async function gatherArticleMaterial(subIdx){
+    const sub = (hierRef.current||hierarchy)?.[subIdx]; if(!sub) return "";
+    const L = sub.activeLevel || planData?.activeLevel || 1; const parts = [];
+    (sub.sourceQuotes||[]).forEach(q=>parts.push(`QUOTE: ${cleanQuoteText(q.quote)}\n— ${q.author||"Из текста"}`));
+    if(!SOURCE_TEXT){
+      for(const item of (getDisplayList(sub)||[])){
+        if(isNotesItem(item) || isInterestingItem(item) || isCuriousItem(item)) continue;
+        try{ const nd = await loadJSON(`node:${nodeIdFor(sub, L, item)}`, null); const t = nd ? flattenNodeText(nd) : ""; if(t) parts.push(`## ${subName(item)}\n${t}`); }catch(_){ }
+      }
+    }
+    for(const e of (sub.interesting||[])){
+      try{ const nd = await loadJSON(`node:${e.nodeId}`, null); const t = nd ? flattenNodeText(nd, 2500) : ""; if(t) parts.push(`## ${interestLabel(e.key)}${e.catchy?` · ${e.catchy}`:""}\n${t}`); }catch(_){ }
+    }
+    (sub.curiosityQuestions||[]).filter(q=>q.answer).forEach(q=>parts.push(`Q: ${q.q}\nA: ${q.answer}`));
+    (sub.reminders||[]).forEach(r=>parts.push(`HABIT: ${r.title||""}${r.lesson?` — ${r.lesson}`:""}`));
+    return parts.join("\n\n").slice(0, 40000);
+  }
   async function exploreQuote(quote, author, key, catchy, extra){
     const subIdx = extra?.subIdx ?? subtopicIdx, sub = (hierRef.current||hierarchy)?.[subIdx];
     const bkey = `${quote}|${key}|${catchy||""}`;
@@ -4615,6 +4633,8 @@ function Aperture() {
     return {
       ask:(q, text, label, srcId)=>askCuriosityQuestion(q, null, text, label, srcId, sIdx),
       askedQuestions:(sub?.curiosityQuestions||[]).map(x=>x.q),
+      exportMaterial:()=>gatherArticleMaterial(sIdx),
+      exportNames:{topic: /^Цитат(и|ът)$/.test(sub?.name||"") ? (currentTopic?.name||sub?.name) : sub?.name, plan: currentTopic?.name||""},
       habit:(text, label, srcId, title, lesson)=>addReminder(sIdx, text, label, title, lesson, srcId),
       suggestHabit,
       later:(text, label, srcId)=>addLater(text, label, srcId, sIdx),
@@ -5487,6 +5507,7 @@ function Aperture() {
             <SubsubList topic={currentTopic} subtopic={hierarchy[subtopicIdx]}
               onBack={()=>{setSubtopicIdx(null);setSubtopicOverview(null);setNodeId(null);setNodeData(null);}}
               onPick={i=>openNode(subtopicIdx,i)}
+              onExportMaterial={guestPlanId?null:()=>gatherArticleMaterial(subtopicIdx)}
               onChangeLevel={(guestPlanId||isSmartSub(hierarchy[subtopicIdx]))?null:()=>openSubtopicLevelPicker(subtopicIdx)}
               currentLevel={hierarchy[subtopicIdx].activeLevel}
               onGenerateAll={guestPlanId?null:()=>generateAllContentForSubtopic(subtopicIdx)}
@@ -6271,7 +6292,7 @@ function SubtopicList({topic,hierarchy,renderGroup,desktopSlot,desktopOn,onPick,
   </div>;
 }
 
-function SubsubList({topic,subtopic,onBack,onPick,onChangeLevel,currentLevel,onGenerateAll,generatingAll,genAllProgress,genAllError,onReadMore,readMoreLabel}){
+function SubsubList({topic,subtopic,onBack,onPick,onChangeLevel,currentLevel,onGenerateAll,generatingAll,genAllProgress,genAllError,onReadMore,readMoreLabel,onExportMaterial}){
   const list = getDisplayList(subtopic) || [];
   const currentLevelMeta = currentLevel ? lvMeta(currentLevel) : null;
   return <div className="space-y-4">
@@ -6279,6 +6300,7 @@ function SubsubList({topic,subtopic,onBack,onPick,onChangeLevel,currentLevel,onG
       <ChevronLeft size={16}/> {topicLabel(topic)}
     </button>
     <h2 className="font-display text-xl font-bold text-stone-100">{subtopic.name}</h2>
+    {onExportMaterial && <ExportArticleButton getMaterial={onExportMaterial} topicName={subtopic.name} planName={topicLabel(topic)}/>}
     {subtopic.link && <a href={subtopic.link} target="_blank" rel="noopener noreferrer"
       className="inline-flex flex-wrap items-center gap-x-2 font-mono-cal text-xs text-sky-400 hover:text-sky-300">
       Оригинална статия ↗ <span className="text-stone-500">{[subtopic.source,newsRelTime(subtopic.pubDate)].filter(Boolean).join(" · ")}</span>
@@ -8044,6 +8066,268 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,onlyGroup,topicLevel,habit
     </div>}
   </div>;
 }
+// ═══ 📰 Експортирай статия — one topic → a static, search-engine-friendly article package (zip) ═══
+// The AI only STRUCTURES the material already in the topic (quotes, explorations, answers, habits) into an article;
+// the HTML/CSS/JS is built by the app, so the markup is always valid: semantic tags, meta + Open Graph, JSON-LD
+// (Article, FAQPage, DefinedTermSet), real headings, all text in the HTML (no JS needed to read it). Host it anywhere.
+function flattenNodeText(nd, cap=3000){
+  const out = []; const seen = new Set();
+  const walk = (v,k) => {
+    if(out.join("\n").length>cap) return;
+    if(typeof k==="string" && /Level$|^tuned|Input$|State$|Puzzle$|html|schema|^app|Confused$|^quoteSuggest|Grid$|Words$/i.test(k)) return;
+    if(typeof v==="string"){ const t=v.replace(/\s+/g," ").trim(); if(t.length>14 && !seen.has(t)){ seen.add(t); out.push(t); } }
+    else if(Array.isArray(v)) v.forEach(x=>walk(x));
+    else if(v && typeof v==="object") Object.entries(v).forEach(([kk,vv])=>walk(vv,kk));
+  };
+  walk(nd);
+  return out.join("\n").slice(0,cap);
+}
+async function genArticleStructure(topicName, planName, material){
+  const raw = await callClaudeRaw(NOSRC+`Turn the study material below into ONE excellent, well-structured web ARTICLE about „${topicName}“${planName&&planName!==topicName?` (part of „${planName}“)`:""} — written for people, and clear for search engines.
+Rules:
+- Use ONLY what the material says (you may reorder, merge, cut repetition and smooth the language). Do not invent facts, numbers or quotes.
+- Quotes marked QUOTE must stay word for word, as > blockquote lines with — author on the next line.
+- Write in the SAME language as the material (Cyrillic = BULGARIAN, never Russian).
+- Clear H2/H3 headings that a person would actually search for; short paragraphs; lists where they help.
+- Never use the " character.
+MATERIAL:
+${material}
+
+Output EXACTLY these blocks, nothing before or after:
+###TITLE### the article title (50-65 characters)
+###SLUG### url-slug in latin letters, words joined with -
+###DESC### meta description, 140-160 characters, inviting, no quotes
+###KEYWORDS### 5-8 key phrases, comma separated
+###LEAD### 2-3 sentence opening paragraph
+###BODY### the article in simple markdown: ## heading, ### subheading, paragraphs, - list items, > quote lines, **bold**
+###FAQ### 3-6 lines, each: Q: question || A: answer (from the material)
+###GLOSSARY### 0-8 lines, each: term || short definition (only terms the material explains)
+###TAKEAWAYS### 3-5 lines starting with - (the key things to remember)
+###END###`, 7000, 0, 9000);
+  const f = extractSequentialFields(raw, ["TITLE","SLUG","DESC","KEYWORDS","LEAD","BODY","FAQ","GLOSSARY","TAKEAWAYS"]);
+  if(!(f.BODY||"").trim()) throw new Error("не успях да подредя статията");
+  const lines = t => (t||"").split("\n").map(x=>x.trim()).filter(Boolean);
+  return {
+    title:(f.TITLE||topicName).trim(), slug:(f.SLUG||"").trim(), desc:(f.DESC||"").trim(), keywords:(f.KEYWORDS||"").trim(), lead:(f.LEAD||"").trim(), body:(f.BODY||"").trim(),
+    faq: lines(f.FAQ).map(l=>{ const m=l.match(/^Q:\s*(.+?)\s*\|\|\s*A:\s*(.+)$/i); return m?{q:m[1],a:m[2]}:null; }).filter(Boolean),
+    glossary: lines(f.GLOSSARY).map(l=>{ const p=l.split("||"); return p.length>=2?{term:p[0].trim().replace(/^-\s*/,""), def:p.slice(1).join("||").trim()}:null; }).filter(Boolean),
+    takeaways: lines(f.TAKEAWAYS).map(l=>l.replace(/^[-•*]\s*/,"")).filter(Boolean),
+  };
+}
+const xesc = t => String(t??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+function latinSlug(t){
+  const map = {а:"a",б:"b",в:"v",г:"g",д:"d",е:"e",ж:"zh",з:"z",и:"i",й:"y",к:"k",л:"l",м:"m",н:"n",о:"o",п:"p",р:"r",с:"s",т:"t",у:"u",ф:"f",х:"h",ц:"ts",ч:"ch",ш:"sh",щ:"sht",ъ:"a",ь:"y",ю:"yu",я:"ya"};
+  return (t||"").toLowerCase().split("").map(c=>map[c]??c).join("").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,70) || "article";
+}
+function mdInline(t){ return xesc(t).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\*(.+?)\*/g,"<em>$1</em>"); }
+function mdToHtml(md, toc){
+  const out = []; let list = null, quote = null, para = [];
+  const flushP = ()=>{ if(para.length){ out.push(`<p>${mdInline(para.join(" "))}</p>`); para=[]; } };
+  const flushL = ()=>{ if(list){ out.push(`<ul>${list.map(i=>`<li>${mdInline(i)}</li>`).join("")}</ul>`); list=null; } };
+  const flushQ = ()=>{ if(quote){ const cite = quote.length>1 && /^[—–-]\s*/.test(quote[quote.length-1]) ? quote.pop().replace(/^[—–-]\s*/,"") : "";
+      out.push(`<figure class="quote"><blockquote><p>${mdInline(quote.join(" "))}</p></blockquote>${cite?`<figcaption>— ${mdInline(cite)}</figcaption>`:""}</figure>`); quote=null; } };
+  const used = new Set(); const hid = t=>{ let b=latinSlug(t), id=b, i=2; while(used.has(id)) id=`${b}-${i++}`; used.add(id); return id; };
+  let open = false;
+  (md||"").split("\n").forEach(raw=>{
+    const l = raw.trim();
+    if(!l){ flushP(); flushL(); flushQ(); return; }
+    let m;
+    if((m=l.match(/^(#{2,3})\s+(.+)$/))){ flushP(); flushL(); flushQ(); const lvl=m[1].length, id=hid(m[2]);
+      if(lvl===2){ if(open) out.push("</section>"); out.push(`<section aria-labelledby="${id}">`); open=true; toc.push({id, text:m[2]}); }
+      out.push(`<h${lvl} id="${id}">${mdInline(m[2])}</h${lvl}>`); return; }
+    if((m=l.match(/^>\s?(.*)$/))){ flushP(); flushL(); (quote=quote||[]).push(m[1]); return; }
+    if(quote && /^[—–-]\s+\S/.test(l)){ quote.push(l); flushQ(); return; }
+    if((m=l.match(/^[-*•]\s+(.+)$/))){ flushP(); flushQ(); (list=list||[]).push(m[1]); return; }
+    flushL(); flushQ(); para.push(l);
+  });
+  flushP(); flushL(); flushQ(); if(open) out.push("</section>");
+  return out.join("\n");
+}
+function buildArticleFiles(a, meta){
+  const lang = /[а-яА-Я]/.test(a.title+a.body) ? "bg" : "en";
+  const L = lang==="bg" ? {toc:"Съдържание", faq:"Често задавани въпроси", glos:"Речник", take:"Основното накратко", read:"мин четене", made:"Създадено с Aperture"} : {toc:"Contents", faq:"FAQ", glos:"Glossary", take:"Key takeaways", read:"min read", made:"Made with Aperture"};
+  const slug = latinSlug(a.slug || a.title);
+  const toc = []; const bodyHtml = mdToHtml(a.body, toc);
+  const words = (a.lead+" "+a.body).split(/\s+/).length, mins = Math.max(1, Math.round(words/200));
+  const date = new Date().toISOString().slice(0,10);
+  const ld = [{"@context":"https://schema.org","@type":"Article", headline:a.title, description:a.desc, inLanguage:lang, datePublished:date, dateModified:date,
+      keywords:a.keywords, wordCount:words, author:{"@type":"Person", name:"AUTHOR_NAME"}, mainEntityOfPage:{"@type":"WebPage","@id":"CANONICAL_URL"}}];
+  if(a.faq.length) ld.push({"@context":"https://schema.org","@type":"FAQPage", mainEntity:a.faq.map(x=>({"@type":"Question", name:x.q, acceptedAnswer:{"@type":"Answer", text:x.a}}))});
+  if(a.glossary.length) ld.push({"@context":"https://schema.org","@type":"DefinedTermSet", name:`${L.glos}: ${a.title}`, hasDefinedTerm:a.glossary.map(x=>({"@type":"DefinedTerm", name:x.term, description:x.def}))});
+  const html = `<!doctype html>
+<html lang="${lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${xesc(a.title)}</title>
+<meta name="description" content="${xesc(a.desc)}">
+<meta name="keywords" content="${xesc(a.keywords)}">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<!-- Replace CANONICAL_URL / AUTHOR_NAME with your own before publishing -->
+<link rel="canonical" href="CANONICAL_URL">
+<meta property="og:type" content="article">
+<meta property="og:title" content="${xesc(a.title)}">
+<meta property="og:description" content="${xesc(a.desc)}">
+<meta property="og:url" content="CANONICAL_URL">
+<meta property="og:locale" content="${lang==="bg"?"bg_BG":"en_US"}">
+<meta property="article:published_time" content="${date}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="${xesc(a.title)}">
+<meta name="twitter:description" content="${xesc(a.desc)}">
+<link rel="stylesheet" href="css/article.css">
+<link rel="stylesheet" href="css/print.css" media="print">
+<script type="application/ld+json">
+${JSON.stringify(ld.length===1?ld[0]:ld, null, 2).replace(/</g,"\\u003c")}
+<\/script>
+</head>
+<body>
+<div class="progress" aria-hidden="true"><span></span></div>
+<header class="site-header"><p class="kicker">${xesc(meta.planName||"")}</p></header>
+<main>
+<article itemscope itemtype="https://schema.org/Article">
+  <header class="article-header">
+    <h1 itemprop="headline">${xesc(a.title)}</h1>
+    <p class="meta"><time datetime="${date}" itemprop="datePublished">${date}</time> · ${mins} ${L.read}</p>
+    <p class="lead" itemprop="description">${mdInline(a.lead)}</p>
+  </header>
+  ${toc.length>1?`<nav class="toc" aria-label="${L.toc}"><h2>${L.toc}</h2><ol>${toc.map(t=>`<li><a href="#${t.id}">${mdInline(t.text)}</a></li>`).join("")}</ol></nav>`:""}
+  ${a.takeaways.length?`<aside class="takeaways" aria-label="${L.take}"><h2>${L.take}</h2><ul>${a.takeaways.map(t=>`<li>${mdInline(t)}</li>`).join("")}</ul></aside>`:""}
+  <div class="article-body" itemprop="articleBody">
+${bodyHtml}
+  </div>
+  ${a.faq.length?`<section class="faq" aria-labelledby="faq"><h2 id="faq">${L.faq}</h2>${a.faq.map(x=>`<details><summary>${mdInline(x.q)}</summary><p>${mdInline(x.a)}</p></details>`).join("\n")}</section>`:""}
+  ${a.glossary.length?`<section class="glossary" aria-labelledby="glossary"><h2 id="glossary">${L.glos}</h2><dl>${a.glossary.map(x=>`<dt>${mdInline(x.term)}</dt><dd>${mdInline(x.def)}</dd>`).join("")}</dl></section>`:""}
+</article>
+</main>
+<footer class="site-footer"><p>${L.made}</p></footer>
+<script src="js/article.js" defer><\/script>
+</body>
+</html>
+`;
+  const css = `/* ${a.title} — article styles. Plain CSS, no frameworks: change the variables to fit your site. */
+:root{--bg:#fbfaf7;--fg:#1c1917;--muted:#6b6259;--accent:#b45309;--line:#e7e2da;--card:#ffffff;--quote:#fff7ed;--max:44rem;
+  --font-body:Georgia,"Iowan Old Style","Times New Roman",serif;--font-ui:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#14110f;--fg:#efe9e1;--muted:#a8a097;--accent:#f59e0b;--line:#2d2723;--card:#1c1815;--quote:#241c14}}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:1.125rem/1.75 var(--font-body)}
+main{padding:0 1rem 4rem}
+article{max-width:var(--max);margin:0 auto}
+.site-header,.site-footer{max-width:var(--max);margin:0 auto;padding:1.25rem 1rem;font:0.8rem/1.4 var(--font-ui);color:var(--muted)}
+.kicker{margin:0;text-transform:uppercase;letter-spacing:.08em}
+h1,h2,h3{font-family:var(--font-ui);line-height:1.25;letter-spacing:-.01em}
+h1{font-size:clamp(1.9rem,5vw,2.75rem);margin:.5rem 0 .75rem}
+h2{font-size:1.5rem;margin:2.5rem 0 .75rem;scroll-margin-top:1rem}
+h3{font-size:1.2rem;margin:1.75rem 0 .5rem;scroll-margin-top:1rem}
+.meta{font:0.85rem var(--font-ui);color:var(--muted);margin:0 0 1rem}
+.lead{font-size:1.25rem;color:var(--fg)}
+a{color:var(--accent)}
+.toc,.takeaways{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.25rem;margin:1.5rem 0;font-family:var(--font-ui);font-size:.95rem}
+.toc h2,.takeaways h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 .5rem}
+.toc ol{margin:0;padding-left:1.2rem}.toc a{text-decoration:none}.toc a.active{font-weight:700}
+.takeaways{border-left:4px solid var(--accent)}
+.quote{margin:1.75rem 0;padding:1rem 1.25rem;background:var(--quote);border-left:4px solid var(--accent);border-radius:0 12px 12px 0}
+.quote blockquote{margin:0;font-style:italic;font-size:1.2rem}.quote blockquote p{margin:0}
+.quote figcaption{margin-top:.5rem;font:0.85rem var(--font-ui);color:var(--muted)}
+.faq details{border:1px solid var(--line);border-radius:10px;padding:.75rem 1rem;margin:.5rem 0;background:var(--card)}
+.faq summary{cursor:pointer;font-family:var(--font-ui);font-weight:600}
+.faq details p{margin:.5rem 0 0}
+.glossary dl{display:grid;gap:.25rem 1rem}
+.glossary dt{font-family:var(--font-ui);font-weight:700;margin-top:.75rem}
+.glossary dd{margin:0;color:var(--muted)}
+.progress{position:fixed;inset:0 0 auto;height:3px;z-index:10}.progress span{display:block;height:100%;width:0;background:var(--accent)}
+.anchor{opacity:0;margin-left:.4rem;text-decoration:none;font-size:.8em}h2:hover .anchor,h3:hover .anchor{opacity:.6}
+@media (min-width:64rem){.glossary dl{grid-template-columns:max-content 1fr}.glossary dt{margin-top:0}}
+`;
+  const printCss = `/* Print: clean article, no navigation chrome */
+.progress,.toc,.site-header,.site-footer,.anchor{display:none!important}
+body{background:#fff;color:#000;font-size:11pt}
+a{color:#000;text-decoration:none}
+.quote{background:none;border-left:2pt solid #000}
+.faq details{border:none;padding:0}.faq details>*{display:block}
+h2,h3{break-after:avoid}
+`;
+  const js = `/* Progressive enhancement only — the article is complete without JavaScript. */
+(function(){
+  var bar=document.querySelector('.progress span');
+  function onScroll(){var h=document.documentElement;var p=h.scrollTop/((h.scrollHeight-h.clientHeight)||1);if(bar)bar.style.width=(p*100).toFixed(1)+'%';}
+  document.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // "#" link on every heading, to share a section
+  document.querySelectorAll('.article-body h2[id], .article-body h3[id]').forEach(function(h){var a=document.createElement('a');a.href='#'+h.id;a.className='anchor';a.textContent='#';a.setAttribute('aria-label','Link');h.appendChild(a);});
+  // highlight the current section in the table of contents
+  var links={};document.querySelectorAll('.toc a').forEach(function(a){links[a.getAttribute('href').slice(1)]=a;});
+  if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting&&links[e.target.id]){Object.keys(links).forEach(function(k){links[k].classList.remove('active');});links[e.target.id].classList.add('active');}});},{rootMargin:'0px 0px -70% 0px'});
+    Object.keys(links).forEach(function(id){var el=document.getElementById(id);if(el)io.observe(el);});}
+})();
+`;
+  const readme = `# ${a.title}
+
+Static article exported from Aperture. Plain HTML + CSS + a little JavaScript: upload the folder to any hosting (Netlify, GitHub Pages, cPanel, S3, WordPress media…) or paste the <article> into your CMS.
+
+Before publishing:
+1. Replace CANONICAL_URL (4 places in index.html) with the page's real address, e.g. https://example.com/${slug}/
+2. Replace AUTHOR_NAME in the JSON-LD block.
+3. Read it once: it was structured by AI from your study material — check facts and quotes.
+4. Quotes are word for word from your source text: publish them only if you have the right to (your own text, public domain, or short quotes with attribution).
+
+Files:
+- index.html — the article (semantic HTML, meta description, Open Graph, JSON-LD: Article${a.faq.length?", FAQPage":""}${a.glossary.length?", DefinedTermSet":""})
+- css/article.css — styles (light/dark), change the variables at the top
+- css/print.css — print styles
+- js/article.js — optional: reading progress, section links, table-of-contents highlight
+- article.json — the structured content, to import anywhere else
+`;
+  return {slug, files:{"index.html":html, "css/article.css":css, "css/print.css":printCss, "js/article.js":js, "article.json":JSON.stringify({...a, slug, lang, date}, null, 2), "README.md":readme}};
+}
+function loadScriptOnce(src){ return new Promise((res,rej)=>{ if(document.querySelector(`script[src="${src}"]`)){ const t=setInterval(()=>{ if(window.JSZip){ clearInterval(t); res(); } },50); setTimeout(()=>{ clearInterval(t); window.JSZip?res():rej(new Error("zip")); },8000); return; }
+  const s=document.createElement("script"); s.src=src; s.onload=()=>res(); s.onerror=()=>rej(new Error("не успях да заредя архиватора")); document.head.appendChild(s); }); }
+async function downloadArticleZip(pkg){
+  await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js");
+  const zip = new window.JSZip(); const dir = zip.folder(pkg.slug);
+  Object.entries(pkg.files).forEach(([p,c])=>dir.file(p,c));
+  const blob = await zip.generateAsync({type:"blob"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${pkg.slug}.zip`; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+function previewArticle(pkg){
+  // one self-contained page (CSS + JS inlined) for a quick look in a new tab
+  const html = pkg.files["index.html"]
+    .replace('<link rel="stylesheet" href="css/article.css">', `<style>${pkg.files["css/article.css"]}</style>`)
+    .replace('<script src="js/article.js" defer><\/script>', `<script>${pkg.files["js/article.js"]}<\/script>`);
+  const url = URL.createObjectURL(new Blob([html], {type:"text/html"}));
+  window.open(url, "_blank");
+}
+function ExportArticleButton({getMaterial, topicName, planName}){
+  const [st,setSt] = useState(null); // null | {busy, step} | {pkg} | {err}
+  async function run(){
+    setSt({busy:true, step:"събирам съдържанието на темата…"});
+    try{
+      const material = await getMaterial();
+      if(!material || material.length<200) throw new Error("темата още няма достатъчно съдържание — разгледай я или задай въпроси първо");
+      setSt({busy:true, step:"AI подрежда статията…"});
+      const a = await genArticleStructure(topicName, planName, material);
+      const pkg = buildArticleFiles(a, {planName});
+      setSt({pkg, a});
+      try{ await downloadArticleZip(pkg); }catch(e){ setSt({pkg, a, zipErr:e.message}); }
+    }catch(e){ setSt({err:e.message}); }
+  }
+  return <div className="rounded-lg border border-sky-900/60 bg-sky-950/10 px-3 py-2.5 space-y-2">
+    <button onClick={run} disabled={st?.busy} className="w-full text-left flex items-center justify-between gap-2 disabled:opacity-70">
+      <span className="font-read text-stone-100">📰 Експортирай статия</span>
+      <span className="font-mono-cal text-[10px] text-sky-300">{st?.busy ? <span className="inline-flex items-center gap-1"><Loader2 size={11} className="animate-spin"/> {st.step}</span> : "HTML + CSS + JS · за всеки хостинг →"}</span>
+    </button>
+    {st?.err && <div className="font-read text-xs text-red-300">⚠ {st.err}</div>}
+    {st?.pkg && <div className="space-y-1.5">
+      <div className="font-read text-sm text-sky-100">✓ „{st.a.title}“</div>
+      <div className="font-read text-xs text-stone-400">{st.zipErr ? `Архивът не се изтегли (${st.zipErr}).` : `Изтеглих ${st.pkg.slug}.zip`} — вътре: index.html, css/article.css, css/print.css, js/article.js, article.json, README.md. Смени CANONICAL_URL и AUTHOR_NAME преди публикуване.</div>
+      <div className="flex flex-wrap gap-1.5">
+        <button onClick={()=>previewArticle(st.pkg)} className="font-mono-cal text-[10px] uppercase tracking-wide px-2.5 py-1 rounded border border-sky-700 text-sky-200">👁 Преглед</button>
+        <button onClick={()=>downloadArticleZip(st.pkg).catch(e=>setSt({...st, zipErr:e.message}))} className="font-mono-cal text-[10px] uppercase tracking-wide px-2.5 py-1 rounded border border-stone-700 text-stone-300">⬇ Изтегли пак</button>
+        <button onClick={run} className="font-mono-cal text-[10px] uppercase tracking-wide px-2.5 py-1 rounded border border-stone-700 text-stone-400">↻ Нова версия</button>
+      </div>
+    </div>}
+  </div>;
+}
 // 🧠 Карта на мислите — the notes tree drawn as a mind map: the quote in the middle of the left edge, every
 // question / exploration / note as a branch from the thing it came from. Drag to move, pinch or +/− to zoom,
 // tap a bubble for its card (answers stay hidden until "Покажи" — for recalling, not re-reading).
@@ -8201,6 +8485,7 @@ function QuotesPanel({loading,quotes,tuned,onTune,onRemind,remindBusy,reminders,
   if(!quotes.length) return null;
   return <div className="space-y-4">
     {CURIOSITY_PLAN && mindSub && <MindMapButton sub={mindSub} rootQuote={quotes[0]?.quote} onOpenInterest={onOpenInterest}/>}
+    {laterTools?.exportMaterial && topicName && <ExportArticleButton getMaterial={laterTools.exportMaterial} topicName={laterTools.exportNames?.topic||topicName} planName={laterTools.exportNames?.plan||""}/>}
     {laterTools && onOpenNotes && notesCount>0 && <button onClick={onOpenNotes}
       className="w-full text-left rounded-lg border border-amber-800 bg-stone-900/60 hover:border-amber-500 px-3 py-2.5 flex items-center justify-between">
       <span className="font-read text-stone-100">📒 Бележки към темата</span>
