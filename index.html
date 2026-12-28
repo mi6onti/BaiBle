@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-28 · 15:40";
+const APP_VERSION = "2026-12-28 · 16:10";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -4466,6 +4466,21 @@ function Aperture() {
     }catch(e){ if(isCur(id)) setNodeError(`Грешка: ${e.message}`); }
     finally{ setAppRunBusy(false); }
   }
+  // 🎮 a game picked in the dropdown under a quote: when its Игри entry is open, show exactly that game
+  useEffect(()=>{
+    if(!interestOpen || interestOpen.key!=="isGames" || loadingL || !nodeData || !nodeId) return;
+    const want = WANT_GAME[interestOpen.quote]; if(!want) return;
+    delete WANT_GAME[interestOpen.quote];
+    const subName = hierarchy?.[subtopicIdx]?.name || "";
+    const subject = `частта „${(interestOpen.quote||"").slice(0,600)}“ — в контекста на „${subName}“`;
+    const L = hierarchy?.[subtopicIdx]?.activeLevel;
+    const loaders = {crossword:doLoadCrossword, cryptic:doLoadCryptic, opposites:doLoadOpposites, connections:doLoadConnections, millionaire:doLoadMillionaire};
+    if(nodeData.gameType!==want && loaders[want]) loaders[want](nodeId, subject, L, nodeData);
+    if(!(interestOpen.games||[]).includes(want)){
+      const eid = interestOpen.id;
+      mutateSub(subName, s2=>({...s2, interesting:(s2.interesting||[]).map(e=>e.id===eid ? {...e, games:[...(e.games||[]), want]} : e)}));
+    }
+  }, [interestOpen, nodeData, loadingL, nodeId]);
   async function exploreQuote(quote, author, key, catchy, extra){
     const subIdx = extra?.subIdx ?? subtopicIdx, sub = (hierRef.current||hierarchy)?.[subIdx];
     const bkey = `${quote}|${key}|${catchy||""}`;
@@ -4480,7 +4495,7 @@ function Aperture() {
       else{
         const subject = extra?.topicLevel ? `${sub.name}${catchy?` — ъгъл: ${catchy}`:""}` : `${extra?.srcId?"частта":"цитата"} „${quote}“${author?` (${author})`:""}${catchy?` — ъгъл: ${catchy}`:""} — в контекста на „${sub.name}“`;
         const avoidTerms = key==="isGlossary" ? (nodeData?.terms||[]).map(t=>t?.name).filter(Boolean) : [];
-        const gen = ()=>genSectionContent({id:nid, item:{name:PODCAST_SECTIONS[key][0], [key]:true, avoidTerms}, subItem:{...sub, name:subject}, subLevel:L, subLevelMeta:lvMeta(L),
+        const gen = ()=>genSectionContent({id:nid, item:{name:PODCAST_SECTIONS[key][0], [key]:true, avoidTerms, ...(key==="isGames" && extra?.gameType ? {gameType:extra.gameType} : {})}, subItem:{...sub, name:subject}, subLevel:L, subLevelMeta:lvMeta(L),
           topicPrompt:currentTopic.prompt||currentTopic.name, subsubList:[], curHierarchy:hierarchy});
         await gen();
         if(!nodeHasContent(await loadJSON(`node:${nid}`, null))){ await gen(); }
@@ -4488,7 +4503,7 @@ function Aperture() {
       }
       trackNodeKey(nid);
       if(!custom && extra?.autoTitle && !catchy){ try{ catchy = await genArticleTitle(PODCAST_SECTIONS[key][0], quote, sub.name, await loadJSON(`node:${nid}`, null)); }catch(_){ } }
-      const entry = {id:uid(), quote, author:author||"", key, catchy:catchy||"", ...(custom?{instr:extra?.instr||"", icon:extra?.icon||"✨", kind:extra?.kind||"reveal", hook:extra?.hook||""}:{}), srcId:extra?.srcId||null, nodeId:nid, createdAt:Date.now()};
+      const entry = {id:uid(), quote, author:author||"", key, catchy:catchy||"", ...(custom?{instr:extra?.instr||"", icon:extra?.icon||"✨", kind:extra?.kind||"reveal", hook:extra?.hook||""}:{}), srcId:extra?.srcId||null, nodeId:nid, createdAt:Date.now(), ...(key==="isGames" ? {games:[extra?.gameType||"crossword"]} : {})};
       const same = e => e.quote===quote && e.key===key && (!custom || e.catchy===(catchy||""));
       mutateSub(sub.name, s=>({...s, interesting:[...(s.interesting||[]).filter(e=>!same(e)), entry]}));
       showToast(`✓ Готово: ${custom?(catchy||"Приложение"):PODCAST_SECTIONS[key][0]} — в ${SOURCE_TEXT?"Бележки":"Интересно"}`);
@@ -5153,6 +5168,13 @@ function Aperture() {
         const {items,innovations,services} = await genShoppingList(topicPrompt, subItem.name, subLevelMeta);
         await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), shopItems:items, shopInnovations:innovations, shopServices:services, shopLevel:subLevel, tunedShopping:existing?.tunedShopping||false});
       }
+    } else if(isGamesItem(item) && item.gameType && item.gameType!=="crossword"){
+      // 🎮 a game chosen straight from the dropdown under a quote: make that one first
+      const gt = item.gameType, base = {...(existing||{unitConfused:false}), gamesLevel:subLevel, tunedGames:existing?.tunedGames||false};
+      if(gt==="cryptic" && !existing?.crypticPuzzle){ const w = await genCrypticCrosswordWords(topicPrompt, subItem.name, subLevelMeta); await saveJSON(`node:${id}`, {...base, gameType:"cryptic", crypticWords:w, crypticPuzzle:buildCrossword(w)}); }
+      else if(gt==="opposites" && !existing?.oppositesPuzzle){ const w = await genOppositesCrosswordWords(topicPrompt, subItem.name, subLevelMeta); await saveJSON(`node:${id}`, {...base, gameType:"opposites", oppositesWords:w, oppositesPuzzle:buildCrossword(w)}); }
+      else if(gt==="connections" && !existing?.connectionsGroups?.length){ const g = await genConnections(topicPrompt, subItem.name, subLevelMeta); await saveJSON(`node:${id}`, {...base, gameType:"connections", connectionsGroups:g}); }
+      else if(gt==="millionaire" && !existing?.millionaireQuestions?.length){ const qs = await genMillionaireQuestions(topicPrompt, subItem.name, subLevelMeta); await saveJSON(`node:${id}`, {...base, gameType:"millionaire", millionaireQuestions:qs}); }
     } else if(isGamesItem(item)){
       if(!existing?.crosswordPuzzle){
         const cwWords = await genCrosswordWords(topicPrompt, subItem.name, subLevelMeta);
@@ -7830,9 +7852,20 @@ const EXPLORE_GROUPS = [
   {id:"res",  label:"📚 Ресурси",       keys:["isResources","isBooks","isShopping"]},
   {id:"hist", label:"🕰 История",       keys:["isBefore","isTimeline","isButterfly"]},
   {id:"fun",  label:"🎉 Забавни",       keys:["isExperiments","isConfession","isHumor"]},
-  {id:"play", label:"🎮 Игри и тест",   keys:["isGames","isTest"]},
+  {id:"play", label:"🎮 Игри и тест",   keys:["isGames","isTest"], games:true},
 ];
 const GROUPED_KEYS = EXPLORE_GROUPS.flatMap(g=>g.keys);
+// 🎮 the games themselves are options in the „Игри и тест“ dropdown (all live in one Игри entry per quote)
+const GAME_OPTIONS = [
+  {type:"crossword",   icon:"🧩", name:"Кръстословица",            hint:"думите от това в мрежа"},
+  {type:"cryptic",     icon:"🕵️", name:"Криптична кръстословица", hint:"подсказки със загадка"},
+  {type:"opposites",   icon:"⇄",  name:"Противоположности",        hint:"намери обратното"},
+  {type:"connections", icon:"🔗", name:"Connections",              hint:"подреди 16 думи в 4 групи"},
+  {type:"millionaire", icon:"💰", name:"Стани богат",              hint:"въпроси с нарастваща трудност"},
+];
+const WANT_GAME = {}; // quote → the game to open when its Игри entry is shown
+function WANT_GAME_DONE(entry, type){ return (entry?.games||[]).includes(type); }
+const TOOL_GROUPS = [...EXPLORE_GROUPS, {id:"apps", label:"📱 Приложения"}]; // each is its own button under the quote
 const REFLECT_CACHE = {};
 async function genReflectTitles(item, here){
   const raw = await callClaudeRaw(NOSRC+`A learner reflects on this item:
@@ -7848,7 +7881,7 @@ Output EXACTLY: ###POD### title ###SOC### title ###RW### title ###HL### lesson o
   const none = t=>/^(NONE|НЯМА)\b/i.test(c(t)) || !c(t);
   return {isInterview:c(f.POD), isSocratic:c(f.SOC), isActionPlan:c(f.RW), habit: none(f.HT) ? (f.HT===undefined ? null : {none:true}) : {title:c(f.HT), lesson: none(f.HL) ? "" : c(f.HL)}};
 }
-function QuoteExplorer({q,srcId,startOpen,onlyReflect,topicLevel,habitTools,exclude,onExplore,suggestions,suggestionsV,onSuggest,suggestBusy,interestBusy,interestErr,interesting,onOpenInterest}){
+function QuoteExplorer({q,srcId,startOpen,onlyReflect,onlyGroup,topicLevel,habitTools,exclude,onExplore,suggestions,suggestionsV,onSuggest,suggestBusy,interestBusy,interestErr,interesting,onOpenInterest}){
   const [open,setOpen] = useState(!!startOpen);
   useEffect(()=>{ if(startOpen && !onlyReflect){ const k=suggestions?.[q.quote]; if((!k || k.some?.(x=>typeof x==="string") || suggestionsV!==6) && !suggestBusy) onSuggest(q.quote, q.author); } }, []);
   const keys = suggestions?.[q.quote];
@@ -7865,8 +7898,6 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,topicLevel,habitTools,excl
     return {key:"isGlossary", catchy:"", autoTitle:true, hint: inside||sameAsHere ? "думите в това обяснение" : "ключовите думи тук"};
   }
   // grouping of the AI-chosen options
-  const [openGroups,setOpenGroups] = useState(()=>new Set());
-  const toggleGroup = id => setOpenGroups(o=>{ const n=new Set(o); n.has(id)?n.delete(id):n.add(id); return n; });
   const usable = keysOk.filter(x=>typeof x!=="string" && x.key!=="isHabit" && !REFLECT_KEYS.includes(x.key)
     && !(exclude && (exclude.key===x.key && (x.key!=="isCustomApp" || normT(x.catchy)===normT(exclude.catchy))))
     && !(exclude && x.catchy && normT(x.catchy)===normT(exclude.catchy)));
@@ -7923,29 +7954,49 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,topicLevel,habitTools,excl
             : <HabitChip key="habit" x={{key:"isHabit", catchy:reflectTitles?.habit?.title||"", lesson:reflectTitles?.habit?.lesson||""}} q={q} srcId={srcId} tools={habitTools}/>)}</>}
     {interestErr && interestErr.quote===q.quote && <span className="w-full font-read text-xs text-red-300">⚠ {interestErr.msg} — опитай пак.</span>}
   </div>;
+  // 📚 / 🕰 / 🎉 / 🎮 / 📱 — one group, opened from its own button under the quote
+  if(onlyGroup){
+    const g = EXPLORE_GROUPS.find(x=>x.id===onlyGroup);
+    if(g?.games){
+      const gamesEntry = (interesting||[]).find(e=>e.quote===q.quote && e.key==="isGames");
+      const gamesBusy = !!(interestBusy && Object.keys(interestBusy).some(k=>interestBusy[k] && k.startsWith(`${q.quote}|isGames|`)));
+      const testSug = groupSug(g).find(x=>x.key==="isTest") || {key:"isTest", catchy:"", autoTitle:true, hint:"въпроси за самопроверка"};
+      const playGame = gm => {
+        WANT_GAME[q.quote] = gm.type;
+        if(gamesEntry) onOpenInterest(gamesEntry);
+        else if(!gamesBusy) onExplore(q.quote, q.author, "isGames", "", {key:"isGames", autoTitle:true, srcId, gameType:gm.type});
+      };
+      return <div className="mt-2 flex flex-wrap gap-2 pl-2 border-l border-yellow-900/60">
+        {GAME_OPTIONS.map(gm=>{ const played = gamesEntry && WANT_GAME_DONE(gamesEntry, gm.type);
+          return <button key={gm.type} onClick={()=>playGame(gm)}
+            className={`w-full sm:w-auto text-left inline-flex items-start gap-2 px-3 py-2 rounded-lg border ${played?"border-yellow-600 bg-yellow-950/30":"border-stone-700 hover:border-yellow-500"}`}>
+            <span className="pt-0.5">{gamesBusy && WANT_GAME[q.quote]===gm.type ? <Loader2 size={13} className="animate-spin"/> : gm.icon}</span>
+            <span className="flex flex-col leading-tight">
+              <span className="font-read text-sm text-yellow-100">{gm.name}</span>
+              <span className="font-mono-cal text-[10px] tracking-wide text-stone-400">{gamesBusy && WANT_GAME[q.quote]===gm.type ? "съставям…" : played ? "✓ продължи" : gm.hint}</span>
+            </span>
+          </button>; })}
+        {chip(testSug)}
+        {interestErr && interestErr.quote===q.quote && <span className="w-full font-read text-xs text-red-300">⚠ {interestErr.msg} — опитай пак.</span>}
+      </div>;
+    }
+    const sug = g ? groupSug(g) : appOpts;
+    const rest = g ? g.keys.filter(k=>!sug.some(x=>x.key===k) && !(exclude && exclude.key===k)) : [];
+    return <div className="mt-2 flex flex-wrap gap-2 pl-2 border-l border-yellow-900/60">
+      {(!keys || legacy) && mineBusy && <span className="w-full flex items-center gap-1 text-xs text-stone-400 font-mono-cal"><Loader2 size={12} className="animate-spin"/> {g ? "подбирам подходящите…" : "подбирам приложения за това…"}</span>}
+      {sug.map(chip)}
+      {rest.length>0 && <>{sug.length>0 && <span className="w-full font-mono-cal text-[10px] uppercase tracking-wide text-stone-500">още от групата</span>}
+        {rest.map(k=>({key:k, catchy:"", autoTitle:true, hint:(()=>{ const d=(PODCAST_SECTIONS[k]?.[1]||"").split(/\.\s/)[0]; return d.length>80 ? d.slice(0,78).replace(/\s\S*$/,"")+"…" : d; })()})).map(chip)}</>}
+      {!g && !sug.length && !mineBusy && <span className="w-full font-read text-xs text-stone-500">Още няма приложения за това.</span>}
+      {interestErr && interestErr.quote===q.quote && <span className="w-full font-read text-xs text-red-300">⚠ {interestErr.msg} — опитай пак.</span>}
+    </div>;
+  }
   return <div className="mt-2">
     {!startOpen && <button onClick={toggle} className={`inline-flex items-center gap-1 font-mono-cal text-[11px] uppercase tracking-wide px-2 py-1 rounded border ${open?"border-yellow-600 text-yellow-300":"border-stone-700 text-stone-400 hover:border-yellow-600 hover:text-yellow-300"}`}>💡 Разгледай цитата {open?"▴":"▾"}</button>}
     {open && <div className="mt-2 flex flex-wrap gap-2">
       {(!keys || legacy) && mineBusy && <span className="w-full flex items-center gap-1 text-xs text-stone-400 font-mono-cal"><Loader2 size={12} className="animate-spin"/> подбирам подходящите секции…</span>}
       {(keysOk.length || !mineBusy) && <>
         {mainOpts.map(chip)}
-        {EXPLORE_GROUPS.map(g=>{ const sug = groupSug(g), rest = g.keys.filter(k=>!sug.some(x=>x.key===k) && !(exclude && exclude.key===k));
-          if(!sug.length && !rest.length) return null;
-          const op = openGroups.has(g.id);
-          return <div key={g.id} className="w-full">
-            <button onClick={()=>toggleGroup(g.id)} className={`inline-flex items-center gap-1.5 font-mono-cal text-[11px] uppercase tracking-wide px-3 py-1.5 rounded-lg border ${op?"border-yellow-600 text-yellow-200 bg-yellow-950/20":"border-stone-700 text-stone-300 hover:border-yellow-600"}`}>
-              {g.label}{sug.length>0 && <span className="normal-case tracking-normal text-[10px] text-yellow-400">· {sug.length} подходящ{sug.length===1?"а":"и"}</span>} {op?"▴":"▾"}</button>
-            {op && <div className="mt-2 flex flex-wrap gap-2 pl-2 border-l border-yellow-900/60">
-              {sug.map(chip)}
-              {rest.length>0 && <>{sug.length>0 && <span className="w-full font-mono-cal text-[10px] uppercase tracking-wide text-stone-500">още от групата</span>}
-                {rest.map(k=>({key:k, catchy:"", autoTitle:true, hint:(()=>{ const d=(PODCAST_SECTIONS[k]?.[1]||"").split(/\.\s/)[0]; return d.length>80 ? d.slice(0,78).replace(/\s\S*$/,"")+"…" : d; })()})).map(chip)}</>}
-            </div>}
-          </div>; })}
-        {(appOpts.length>0) && <div className="w-full">
-          <button onClick={()=>toggleGroup("apps")} className={`inline-flex items-center gap-1.5 font-mono-cal text-[11px] uppercase tracking-wide px-3 py-1.5 rounded-lg border ${openGroups.has("apps")?"border-yellow-600 text-yellow-200 bg-yellow-950/20":"border-stone-700 text-stone-300 hover:border-yellow-600"}`}>
-            📱 Приложения <span className="normal-case tracking-normal text-[10px] text-yellow-400">· {appOpts.length}</span> {openGroups.has("apps")?"▴":"▾"}</button>
-          {openGroups.has("apps") && <div className="mt-2 flex flex-wrap gap-2 pl-2 border-l border-yellow-900/60">{appOpts.map(chip)}</div>}
-        </div>}
       </>}
       {interestErr && interestErr.quote===q.quote && <span className="w-full font-read text-xs text-red-300">⚠ {interestErr.msg} — опитай пак.</span>}
       {keys && <span className="w-full font-read text-[11px] text-stone-500">Можеш да пуснеш няколко наведнъж и да продължиш да четеш — готовото отива в {SOURCE_TEXT?"„Бележки“":"„Интересно“"}; ✓ = вече е там.</span>}
@@ -8861,6 +8912,7 @@ function ItemTools({text,label,srcId,tools,compact,topicLevel}){
       {!tools.explore && <button onClick={habitClick} className={btn(habitOn||open==="habit")}>{habitBusy ? <><Loader2 size={10} className="animate-spin"/> навик…</> : habitOn ? "🌱 Навик ✓" : "🌱 Навик"}</button>}
       {tools.explore && <button onClick={()=>setOpen(open==="explore"?null:"explore")} className={btn(open==="explore")}>💡 Разгледай</button>}
       {tools.explore && <button onClick={()=>setOpen(open==="reflect"?null:"reflect")} className={btn(open==="reflect")}>🪞 Рефлексия</button>}
+      {tools.explore && TOOL_GROUPS.map(g=><button key={g.id} onClick={()=>setOpen(open==="g:"+g.id?null:"g:"+g.id)} className={btn(open==="g:"+g.id)}>{g.label}</button>)}
       <button onClick={()=>tools.later(text, label, srcId)} className={btn(tools.isLater(text))}>{tools.isLater(text)?"🔖 ✓":"🔖 По-късно"}</button>
     </div>
     {open==="ask" && <QuoteAsk startOpen quote={text} about={label} srcId={srcId} onAsk={(q,_p,t,ab,sid)=>tools.ask(q,t,ab,sid)}/>}
@@ -8877,11 +8929,12 @@ function ItemTools({text,label,srcId,tools,compact,topicLevel}){
     </div>}
     {open==="explore" && tools.explore && <QuoteExplorerOpen q={{quote:text, author:label}} srcId={srcId} tools={tools} topicLevel={topicLevel}/>}
     {open==="reflect" && tools.explore && <QuoteExplorerOpen q={{quote:text, author:label}} srcId={srcId} tools={tools} onlyReflect/>}
+    {open && open.startsWith("g:") && tools.explore && <QuoteExplorerOpen key={open} q={{quote:text, author:label}} srcId={srcId} tools={tools} onlyGroup={open.slice(2)}/>}
   </div>;
 }
-function QuoteExplorerOpen({q,srcId,tools,topicLevel,onlyReflect}){
+function QuoteExplorerOpen({q,srcId,tools,topicLevel,onlyReflect,onlyGroup}){
   // an explorer that starts opened (used inside the tool row)
-  return <QuoteExplorer q={q} srcId={srcId} startOpen onlyReflect={onlyReflect} topicLevel={topicLevel} onExplore={tools.explore} suggestions={tools.suggestions} suggestionsV={tools.suggestionsV} onSuggest={tools.onSuggest}
+  return <QuoteExplorer q={q} srcId={srcId} startOpen onlyReflect={onlyReflect} onlyGroup={onlyGroup} topicLevel={topicLevel} onExplore={tools.explore} suggestions={tools.suggestions} suggestionsV={tools.suggestionsV} onSuggest={tools.onSuggest}
     suggestBusy={tools.suggestBusy} interestBusy={tools.interestBusy} interestErr={tools.interestErr} interesting={tools.interesting} onOpenInterest={tools.onOpenInterest}
     habitTools={tools} exclude={tools.exclude}/>;
 }
