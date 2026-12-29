@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-29 · 12:45";
+const APP_VERSION = "2026-12-29 · 13:20";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -1094,7 +1094,17 @@ const THREADS_PALETTES = {
   paper:  {bg:"#f4efe6", glow:"#d9c7a7", acc:"#d7263d", ink:"#141414", soft:"#4a4237", light:true},
 };
 const THREADS_FORMATS = {contrarian:"Обратно на очакваното", number:"Изненадващо число", story:"Мини история", list:"3 неочевидни неща", myth:"Мит срещу факт", question:"Въпрос, който човърка"};
-async function genThreadsPost(topicLabel, subtopicName, levelHint){
+// the "native" post: shaped like the section it came from, with an image template that shows that shape
+const THREADS_NATIVE = {
+  isTimeline:{tpl:"timeline", how:`a TIMELINE post: the story as 3-4 dated steps, each line "year/period — what happened", ending with what it means today`,
+    fields:`###TL### 3-4 lines, each: year or period || what happened (max 7 words)`},
+  isCompare:{tpl:"compare", how:`a COMPARISON post: X vs Y — 3 short contrast lines "aspect: X … / Y …", then the surprising conclusion`,
+    fields:`###CMP_A### name of side A, max 3 words ###CMP_B### name of side B, max 3 words ###ROWS### 3 lines, each: aspect || A in max 4 words || B in max 4 words`},
+  isGlossary:{tpl:"glossary", how:`a DICTIONARY-ENTRY post: the key term like a dictionary entry (word, what kind of word, plain definition), then why it matters in one example`,
+    fields:`###TERM### the term ###KIND### what kind of word/term, e.g. същ. · термин от физиката ###DEF### a plain definition, max 18 words`},
+};
+async function genThreadsPost(topicLabel, subtopicName, levelHint, sourceKind){
+  const native = sourceKind && sourceKind!=="isQuotes" && PODCAST_SECTIONS[sourceKind] ? (THREADS_NATIVE[sourceKind] || {tpl:"section", how:`a post shaped like the "${PODCAST_SECTIONS[sourceKind][0]}" section it comes from (${PODCAST_SECTIONS[sourceKind][1].slice(0,140)})`, fields:""}) : null;
   const raw = await callClaudeRaw(`You are a top Threads creator known for posts people SAVE and SHARE. Material: "${subtopicName}" (broader context: "${topicLabel}").
 Find the single most SURPRISING, CONCRETE and USEFUL insight in this material — something most people get wrong or never noticed. Then write 3 posts about it, each in a DIFFERENT format from: contrarian, number, story, list, myth, question.
 Rules for every post:
@@ -1107,7 +1117,7 @@ Then rate each post 1-10 for "would stop my scroll AND teach me something" — b
 For each post also design its image card (4:5): pick a template that fits the format:
   stat (BIG = a number or tiny phrase, max 6 chars, e.g. 3×, 70%, 1 сек) | quote (a short punchy line) | myth (MYTH + FACT) | list (3 points, each max 6 words) | question (a big question)
   HEADLINE max 9 words; wrap the 1-2 most important words in *stars* to highlight them.
-Write in the SAME language as the material (Cyrillic = BULGARIAN, never Russian). Never use the " character.
+Write EVERYTHING — posts, WHY, image texts, metadata — in the SAME language as the material (Cyrillic = BULGARIAN, never Russian). Never use the " character.
 Output EXACTLY, three times (### blocks for post 1, then 2, then 3):
 ###FORMAT### one of the formats
 ###SCORE### 1-10
@@ -1124,17 +1134,31 @@ Output EXACTLY, three times (### blocks for post 1, then 2, then 3):
 ###PALETTE### ember | ocean | forest | berry | violet | sun | paper
 ###ALT### alt text, 1 sentence
 ###NEXT###
-After the third post, once:
+${native ? `Then a FOURTH post, format native: ${native.how}. Same rules (hook, value, question at the end, 280-480 characters). Its image uses template ${native.tpl}:
+###FORMAT### native ###SCORE### 1-10 ###WHY### why it works, 6-12 words ###POST### the post ###HEADLINE### a short title for the image with *highlight* ${native.fields} ###EMOJI### one emoji ###PALETTE### ember | ocean | forest | berry | violet | sun | paper ###ALT### alt text
+###NEXT###
+` : ""}After the ${native?"fourth":"third"} post, once:
 ###TITLE### headline for this set, 4-8 words
 ###TOPIC### one Threads topic tag, 1-3 words, no #
 ###AUDIENCE### who it is for
 ###TIME### best time to post (weekday + hour range)
 ###KEYWORDS### 4-6 keywords, comma separated
-###END###`, 2400, 0, 3000);
+###END###`, native ? 3000 : 2400, 0, 3400);
   const parts = (raw||"").split("###NEXT###");
   const tail = parts.length>1 ? parts[parts.length-1] : raw;
   const c = t=>(t||"").trim(), dash = t=>{ const v=c(t); return v==="-"||v==="—" ? "" : v; };
-  const variants = parts.slice(0, Math.max(1, parts.length-1)).slice(0,3).map(p=>{
+  const variants = parts.slice(0, Math.max(1, parts.length-1)).slice(0,4).map(p=>{
+    if(/###FORMAT###\s*native/i.test(p) && native){
+      const nf = native.tpl==="timeline" ? ["TL"] : native.tpl==="compare" ? ["CMP_A","CMP_B","ROWS"] : native.tpl==="glossary" ? ["TERM","KIND","DEF"] : [];
+      const f = extractSequentialFields(p, ["FORMAT","SCORE","WHY","POST","HEADLINE",...nf,"EMOJI","PALETTE","ALT"]);
+      let post = c(f.POST).replace(/\n{3,}/g,"\n\n"); if(post.length>500) post = post.slice(0,497).replace(/\s\S*$/,"")+"…";
+      const rows = t=>c(t).split("\n").map(l=>l.split("||").map(x=>x.trim().replace(/^[-•]\s*/,""))).filter(r=>r.length>=2&&r[0]);
+      const pal = c(f.PALETTE).toLowerCase().replace(/[^a-z]/g,"");
+      return {format:"native", nativeKind:sourceKind, score:+(c(f.SCORE).match(/\d+/)||[0])[0], why:c(f.WHY), post, alt:c(f.ALT),
+        card:{template:native.tpl, headline:dash(f.HEADLINE), emoji:c(f.EMOJI).slice(0,4)||"✨", palette: THREADS_PALETTES[pal] ? pal : (native.tpl==="glossary"?"paper":"ocean"),
+          tl:rows(f.TL).slice(0,4), a:dash(f.CMP_A), b:dash(f.CMP_B), rows:rows(f.ROWS).slice(0,3), term:dash(f.TERM), kind:dash(f.KIND), def:dash(f.DEF),
+          section:PODCAST_SECTIONS[sourceKind][0], sectionIcon:DESKTOP_ICONS[sourceKind]||"📌"}};
+    }
     const f = extractSequentialFields(p, ["FORMAT","SCORE","WHY","POST","TEMPLATE","BIG","HEADLINE","SUB","POINTS","MYTH","FACT","EMOJI","PALETTE","ALT"]);
     let post = c(f.POST).replace(/\n{3,}/g,"\n\n"); if(post.length>500) post = post.slice(0,497).replace(/\s\S*$/,"")+"…";
     const tpl = (c(f.TEMPLATE).toLowerCase().match(/stat|quote|myth|list|question/)||["quote"])[0];
@@ -1143,6 +1167,8 @@ After the third post, once:
       card:{template:tpl, big:dash(f.BIG).slice(0,8), headline:dash(f.HEADLINE), sub:dash(f.SUB), points:dash(f.POINTS).split("||").map(x=>x.trim()).filter(Boolean).slice(0,3),
         myth:dash(f.MYTH), fact:dash(f.FACT), emoji:c(f.EMOJI).slice(0,4)||"✨", palette: THREADS_PALETTES[pal] ? pal : "ember"}, alt:c(f.ALT)};
   }).filter(v=>v.post).sort((a,b)=>(b.score||0)-(a.score||0));
+  // the native one always sits right after the best, so it is easy to find
+  const ni = variants.findIndex(v=>v.format==="native"); if(ni>1){ const [nv]=variants.splice(ni,1); variants.splice(1,0,nv); }
   if(!variants.length) throw new Error("не успях да напиша поста");
   const m = extractSequentialFields(tail, ["TITLE","TOPIC","AUDIENCE","TIME","KEYWORDS"]);
   return {title:c(m.TITLE), topic:c(m.TOPIC).replace(/^#/,""), meta:{audience:c(m.AUDIENCE), time:c(m.TIME), keywords:c(m.KEYWORDS)}, variants};
@@ -4580,7 +4606,10 @@ function Aperture() {
       else{
         const subject = extra?.topicLevel ? `${sub.name}${catchy?` — ъгъл: ${catchy}`:""}` : `${extra?.srcId?"частта":"цитата"} „${quote}“${author?` (${author})`:""}${catchy?` — ъгъл: ${catchy}`:""} — в контекста на „${sub.name}“`;
         const avoidTerms = key==="isGlossary" ? (nodeData?.terms||[]).map(t=>t?.name).filter(Boolean) : [];
-        const gen = ()=>genSectionContent({id:nid, item:{name:PODCAST_SECTIONS[key][0], [key]:true, avoidTerms, ...(key==="isGames" && extra?.gameType ? {gameType:extra.gameType} : {})}, subItem:{...sub, name:subject}, subLevel:L, subLevelMeta:lvMeta(L),
+        // 🧵 the section the item sits in (Timeline, Сравнения, Речник…): the post gets a variant in that section's own style
+        const sourceKind = key!=="isThreads" ? null : ((interestOpen && interestOpen.key!=="isCustomApp") ? interestOpen.key
+          : (subsubIdx!=null ? podcastSectionKey(getDisplayList(sub)?.[subsubIdx]) : null));
+        const gen = ()=>genSectionContent({id:nid, item:{name:PODCAST_SECTIONS[key][0], [key]:true, avoidTerms, ...(sourceKind?{sourceKind}:{}), ...(key==="isGames" && extra?.gameType ? {gameType:extra.gameType} : {})}, subItem:{...sub, name:subject}, subLevel:L, subLevelMeta:lvMeta(L),
           topicPrompt:currentTopic.prompt||currentTopic.name, subsubList:[], curHierarchy:hierarchy});
         await gen();
         if(!nodeHasContent(await loadJSON(`node:${nid}`, null))){ await gen(); }
@@ -5300,7 +5329,7 @@ function Aperture() {
       }
     } else if(isThreadsItem(item)){
       if(!existing?.threadsPost){
-        const t = await genThreadsPost(topicPrompt, subItem.name, subLevelMeta);
+        const t = await genThreadsPost(topicPrompt, subItem.name, subLevelMeta, item.sourceKind);
         await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), threadsPost:t.variants[0].post, threadsVariants:t.variants, threadsTitle:t.title, threadsTopic:t.topic, threadsMeta:t.meta, threadsLevel:subLevel});
       }
     } else if(isPoetryItem(item)){
@@ -7765,13 +7794,53 @@ function drawThreadsCard(canvas, card, topic){
       cx=x; ln.forEach(t=>{ const w=g.measureText(t.w).width; g.fillStyle = t.hi ? P.bg : color; g.fillText(t.w,cx,by); cx+=w+sp; });
       if(strike){ const lw=cx-sp-x; g.save(); g.strokeStyle=P.acc; g.lineWidth=Math.max(6,size*0.1); g.lineCap="round"; g.beginPath(); g.moveTo(x-6,by-size*0.32); g.lineTo(x+lw+6,by-size*0.32); g.stroke(); g.restore(); } });
     return y+L.length*lh; };
-  const fit=(text,weight,fam,maxSize,minSize,maxW,maxLines)=>{ for(let s=maxSize;s>=minSize;s-=4){ const f=`${weight} ${s}px ${fam}`; if(layout(text,f,maxW).lines.length<=maxLines) return s; } return minSize; };
+  const fit=(text,weight,fam,maxSize,minSize,maxW,maxLines)=>{ for(let s=maxSize;s>=minSize;s-=4){ const f=`${weight} ${s}px ${fam}`; const {lines,sp}=layout(text,f,maxW); g.font=f;
+      // fits = few enough lines AND no single word wider than the column
+      if(lines.length<=maxLines && lines.every(l=>l.reduce((w,t)=>w+g.measureText(t.w).width,0)+sp*(l.length-1)<=maxW)) return s; } return minSize; };
   const X=96, MW=W-2*X;
   // top bar: emoji chip + format
   g.font=`64px ${EMO}`; g.fillText(card?.emoji||"✨", X, 170);
   g.fillStyle=P.acc; g.fillRect(X+92, 128, 120, 8);
   let y=330;
-  if(T==="stat" && card.big){
+  // native templates: the card itself shows the shape of the section the post came from
+  const badge=(label)=>{ g.font=`700 30px ${SANS}`; const w=g.measureText(label).width+150; g.fillStyle=P.light?"rgba(0,0,0,0.07)":"rgba(255,255,255,0.09)"; g.beginPath(); g.roundRect?g.roundRect(X,214,w,62,31):g.rect(X,214,w,62); g.fill();
+    g.font=`34px ${EMO}`; g.fillText(card.sectionIcon||"📌", X+22, 258); g.font=`700 30px ${SANS}`; g.fillStyle=P.ink; g.fillText(label, X+76, 256); };
+  if(T==="timeline" && card.tl?.length){
+    badge(card.section||"Timeline");
+    const hs=fit(card.headline,"800",SANS,72,48,MW,2); y=drawLines(card.headline,`800 ${hs}px ${SANS}`,hs,hs*1.12,X,y+hs*0.3,MW,P.ink,2)+40;
+    const lx=X+30, room=H-230-y, n=card.tl.length;
+    // measure first: each step = year + 1-2 lines of text; shrink the text until all steps fit above the footer
+    let es=44, items=[];
+    for(;es>=28;es-=2){ g.font=`500 ${es}px ${SANS}`; items=card.tl.map(([yr,ev])=>({yr, ev, ln:Math.min(2, layout(ev||"",`500 ${es}px ${SANS}`,MW-90).lines.length)}));
+      const need=items.reduce((t,it)=>t+56+it.ln*es*1.2+34,0); if(need<=room) break; }
+    const ys=[]; let cy=y; items.forEach(it=>{ ys.push(cy); cy+=56+it.ln*es*1.2+34; });
+    g.strokeStyle=P.acc; g.lineWidth=6; g.beginPath(); g.moveTo(lx,ys[0]+10); g.lineTo(lx,ys[n-1]+10); g.stroke();
+    items.forEach((it,i)=>{ const top=ys[i]; g.fillStyle=P.bg; g.beginPath(); g.arc(lx,top+10,22,0,Math.PI*2); g.fill(); g.strokeStyle=P.acc; g.lineWidth=8; g.stroke();
+      g.fillStyle=P.acc; g.font=`900 50px ${SANS}`; g.fillText(it.yr||"", lx+60, top+28);
+      drawLines(it.ev||"",`500 ${es}px ${SANS}`,es,es*1.2,lx+60,top+28+es*1.3,MW-90,P.ink,2); });
+  } else if(T==="compare" && card.rows?.length){
+    badge(card.section||"Сравнения");
+    const hs=fit(card.headline,"800",SANS,66,44,MW,2); y=drawLines(card.headline,`800 ${hs}px ${SANS}`,hs,hs*1.12,X,y+hs*0.3,MW,P.ink,2)+30;
+    const cw=(MW-40)/2, ax=X, bx=X+cw+40;
+    [[card.a,ax,P.acc],[card.b,bx,P.soft]].forEach(([nm,cx,col])=>{ g.fillStyle=col; g.beginPath(); g.roundRect?g.roundRect(cx,y,cw,96,20):g.rect(cx,y,cw,96); g.fill();
+      g.fillStyle=P.bg; const ns=fit(nm||"","800",SANS,48,30,cw-40,1); g.font=`800 ${ns}px ${SANS}`; g.textAlign="center"; g.fillText(nm||"", cx+cw/2, y+62); g.textAlign="left"; });
+    g.fillStyle=P.ink; g.beginPath(); g.arc(X+MW/2,y+48,36,0,Math.PI*2); g.fill(); g.fillStyle=P.bg; g.font=`900 30px ${SANS}`; g.textAlign="center"; g.fillText("VS", X+MW/2, y+59); g.textAlign="left";
+    y+=150;
+    card.rows.forEach(r=>{ const [asp,va,vb]=r; g.font=`700 28px ${SANS}`; g.fillStyle=P.soft; g.fillText((asp||"").toUpperCase(), X, y);
+      const vs=36; drawLines(va||"",`600 ${vs}px ${SANS}`,vs,vs*1.2,ax,y+52,cw-10,P.ink,2); drawLines(vb||"",`600 ${vs}px ${SANS}`,vs,vs*1.2,bx,y+52,cw-10,P.ink,2);
+      g.fillStyle=P.light?"rgba(0,0,0,0.1)":"rgba(255,255,255,0.1)"; g.fillRect(X, y+120, MW, 2); y+=160; });
+  } else if(T==="glossary" && card.term){
+    badge(card.section||"Речник");
+    const ts=fit(card.term,"700",SERIF,130,64,MW,2); y=drawLines(card.term,`700 ${ts}px ${SERIF}`,ts,ts*1.05,X,y+ts*0.9,MW,P.ink,2);
+    if(card.kind){ g.font=`italic 400 40px ${SERIF}`; g.fillStyle=P.acc; g.fillText(card.kind, X, y+20); y+=50; }
+    g.fillStyle=P.ink; g.fillRect(X, y+20, MW, 3); y+=90;
+    g.font=`700 44px ${SERIF}`; g.fillStyle=P.acc; g.fillText("1.", X, y);
+    const ds=fit(card.def||"","400",SERIF,54,36,MW-70,6); y=drawLines(card.def||"",`400 ${ds}px ${SERIF}`,ds,ds*1.3,X+70,y,MW-70,P.ink,6);
+    if(card.headline){ const hs=fit(card.headline,"700",SANS,42,32,MW,2); drawLines(card.headline,`700 ${hs}px ${SANS}`,hs,hs*1.2,X,Math.min(y+60,H-300),MW,P.soft,2); }
+  } else if(T==="section"){
+    badge(card.section||"");
+    const hs=fit(card.headline,"800",SANS,100,56,MW,6); y=drawLines(card.headline,`800 ${hs}px ${SANS}`,hs,hs*1.1,X,y+hs+60,MW,P.ink,6);
+  } else if(T==="stat" && card.big){
     const s=fit(card.big,"900",SANS,360,180,MW,1); g.font=`900 ${s}px ${SANS}`; g.fillStyle=P.acc; g.fillText(card.big, X-8, y+s*0.78); y+=s*0.95+40;
     const hs=fit(card.headline,"800",SANS,76,48,MW,4); y=drawLines(card.headline,`800 ${hs}px ${SANS}`,hs,hs*1.12,X,y+hs,MW,P.ink,4);
   } else if(T==="myth" && card.myth){
@@ -7813,7 +7882,7 @@ function ThreadsPanel({loading,data}){
     {data.threadsTitle && <div className="font-display text-lg font-bold text-stone-100">{data.threadsTitle}</div>}
     {variants.length>1 && <div className="flex flex-wrap gap-2">{variants.map((x,i)=>(
       <button key={i} onClick={()=>setPick(i)} className={`text-left px-3 py-2 rounded-lg border ${i===pick?"border-stone-200 bg-stone-800":"border-stone-700 hover:border-stone-500"}`}>
-        <div className="font-read text-sm text-stone-100">{i===0?"★ ":""}{THREADS_FORMATS[x.format]||`Вариант ${i+1}`}</div>
+        <div className="font-read text-sm text-stone-100">{i===0?"★ ":""}{x.format==="native" ? `${DESKTOP_ICONS[x.nativeKind]||"📌"} В стил „${PODCAST_SECTIONS[x.nativeKind]?.[0]||""}“` : (THREADS_FORMATS[x.format]||`Вариант ${i+1}`)}</div>
         <div className="font-mono-cal text-[10px] text-stone-400">{x.score?`${x.score}/10 · `:""}{x.why||""}</div>
       </button>))}</div>}
     <div className="rounded-2xl border border-stone-700 bg-stone-900 p-4 space-y-3">
@@ -7831,7 +7900,7 @@ function ThreadsPanel({loading,data}){
     </div>
     <div className="rounded-lg border border-stone-800 p-3 space-y-1.5 font-read text-sm">
       <div className="font-mono-cal text-[10px] uppercase tracking-wide text-stone-500">Мета данни</div>
-      {[["Тема (topic tag)",data.threadsTopic],["Формат",THREADS_FORMATS[v.format]],["Защо работи",v.why],["За кого",m.audience],["Кога да публикуваш",m.time],["Ключови думи",m.keywords],["Alt текст",v.alt]].filter(([,x])=>x).map(([k,x])=>
+      {[["Тема (topic tag)",data.threadsTopic],["Формат",v.format==="native" ? `в стил „${PODCAST_SECTIONS[v.nativeKind]?.[0]||""}“` : THREADS_FORMATS[v.format]],["Защо работи",v.why],["За кого",m.audience],["Кога да публикуваш",m.time],["Ключови думи",m.keywords],["Alt текст",v.alt]].filter(([,x])=>x).map(([k,x])=>
         <div key={k} className="flex gap-2"><span className="text-stone-500 w-36 shrink-0">{k}</span><span className="text-stone-200">{x}</span></div>)}
       {v.alt && <button onClick={()=>copy(v.alt,"alt")} className="font-mono-cal text-[10px] uppercase tracking-wide text-stone-400 hover:text-stone-200">{copied==="alt"?"✓ копирано":"📋 копирай alt текста"}</button>}
     </div>
