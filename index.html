@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-29 · 12:10";
+const APP_VERSION = "2026-12-29 · 12:45";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -1082,42 +1082,70 @@ Output as blocks separated by a blank line, each block exactly 3 lines: quote te
 
 // Poetry: a poem tied to the topic — a REAL one only when it is public domain and the exact text is known,
 // otherwise an original poem written for the topic (clearly labelled as such).
-// 🧵 a Threads post: a hook-first text (≤ 500 characters, Threads' limit), its metadata, and the text for an image card
+// 🧵 Threads: 3 posts in 3 different proven formats (the learner picks), each with its own designed image card.
+// The text must deliver ONE concrete, surprising, usable insight — not a summary of the topic.
 const THREADS_PALETTES = {
-  ember:["#1c1410","#f59e0b","#fde68a","#fff7ed"], ocean:["#0b1a2b","#38bdf8","#bae6fd","#f0f9ff"], forest:["#0f1f17","#34d399","#bbf7d0","#f0fdf4"],
-  berry:["#1f0f1a","#f472b6","#fbcfe8","#fdf2f8"], violet:["#16112b","#a78bfa","#ddd6fe","#f5f3ff"], mono:["#111111","#e5e5e5","#a3a3a3","#fafafa"],
+  ember:  {bg:"#140c08", glow:"#ff7a1a", acc:"#ffb347", ink:"#fff4e6", soft:"#f7c99a"},
+  ocean:  {bg:"#06121f", glow:"#1e90ff", acc:"#5ad1ff", ink:"#eef8ff", soft:"#a9d8f5"},
+  forest: {bg:"#07140d", glow:"#1fbf75", acc:"#7cf0b4", ink:"#effff6", soft:"#a8e6c4"},
+  berry:  {bg:"#17060f", glow:"#ff2e88", acc:"#ff8cc6", ink:"#fff0f7", soft:"#f6b3d3"},
+  violet: {bg:"#0e0820", glow:"#7c4dff", acc:"#b69cff", ink:"#f4f0ff", soft:"#cdbfff"},
+  sun:    {bg:"#fff6d6", glow:"#ffb800", acc:"#e85d04", ink:"#1d1300", soft:"#6b4a00", light:true},
+  paper:  {bg:"#f4efe6", glow:"#d9c7a7", acc:"#d7263d", ink:"#141414", soft:"#4a4237", light:true},
 };
+const THREADS_FORMATS = {contrarian:"Обратно на очакваното", number:"Изненадващо число", story:"Мини история", list:"3 неочевидни неща", myth:"Мит срещу факт", question:"Въпрос, който човърка"};
 async function genThreadsPost(topicLabel, subtopicName, levelHint){
-  const raw = await callClaudeRaw(`Write ONE catchy post for Threads about "${subtopicName}" (within the broader context of "${topicLabel}").
-- The FIRST line is a scroll-stopping hook (a surprising fact, a question, a bold claim — honest, no clickbait lies).
-- Then 2-5 short lines that deliver real value from the material; short sentences, line breaks between ideas, at most 2 emoji.
-- End with a light call to talk (a question to the reader).
-- The whole post: at most 480 characters. No hashtags in the text (Threads uses ONE topic tag, given separately).
-- Only facts you are sure of; if you quote, the quote must be real and attributed.
-Write in the SAME language as the topic (Cyrillic = BULGARIAN, never Russian). Never use the " character.
-Output EXACTLY:
-###TITLE### a headline for this post (internal, 4-8 words)
-###POST### the post text, with real line breaks
+  const raw = await callClaudeRaw(`You are a top Threads creator known for posts people SAVE and SHARE. Material: "${subtopicName}" (broader context: "${topicLabel}").
+Find the single most SURPRISING, CONCRETE and USEFUL insight in this material — something most people get wrong or never noticed. Then write 3 posts about it, each in a DIFFERENT format from: contrarian, number, story, list, myth, question.
+Rules for every post:
+- Line 1 = the hook, max 12 words: specific and a little provocative (a number, a contradiction, a named thing). NEVER generic openers like "Знаете ли", "В днешния свят", "Важно е да".
+- Then deliver real VALUE: concrete details, a mechanism, an example, a takeaway the reader can use or repeat to a friend. No vague statements, no motivational fluff.
+- Short lines, one idea per line, blank lines between blocks. Max 1 emoji. No hashtags.
+- End with a question that invites a real answer (not "какво мислите?").
+- 280-480 characters. Only facts you are sure of.
+Then rate each post 1-10 for "would stop my scroll AND teach me something" — be harsh, order best first.
+For each post also design its image card (4:5): pick a template that fits the format:
+  stat (BIG = a number or tiny phrase, max 6 chars, e.g. 3×, 70%, 1 сек) | quote (a short punchy line) | myth (MYTH + FACT) | list (3 points, each max 6 words) | question (a big question)
+  HEADLINE max 9 words; wrap the 1-2 most important words in *stars* to highlight them.
+Write in the SAME language as the material (Cyrillic = BULGARIAN, never Russian). Never use the " character.
+Output EXACTLY, three times (### blocks for post 1, then 2, then 3):
+###FORMAT### one of the formats
+###SCORE### 1-10
+###WHY### why it works, 6-12 words
+###POST### the post with real line breaks
+###TEMPLATE### stat | quote | myth | list | question
+###BIG### for stat: the number/tiny phrase, else -
+###HEADLINE### text on the image with *highlight*
+###SUB### a line under it, 6-14 words, or -
+###POINTS### for list: 3 short lines separated by ||, else -
+###MYTH### for myth: the myth, max 10 words, else -
+###FACT### for myth: the fact, max 12 words, else -
+###EMOJI### one emoji
+###PALETTE### ember | ocean | forest | berry | violet | sun | paper
+###ALT### alt text, 1 sentence
+###NEXT###
+After the third post, once:
+###TITLE### headline for this set, 4-8 words
 ###TOPIC### one Threads topic tag, 1-3 words, no #
-###AUDIENCE### who it is for, a few words
-###HOOK### the type of hook used, 2-4 words
-###CTA### the call to action, a few words
-###TIME### best time to post (weekday + hour range), short
+###AUDIENCE### who it is for
+###TIME### best time to post (weekday + hour range)
 ###KEYWORDS### 4-6 keywords, comma separated
-###IMG_HEADLINE### text on the image: 3-8 punchy words
-###IMG_SUB### a line under it: 6-14 words
-###IMG_EMOJI### one emoji for the image
-###IMG_PALETTE### one of: ember, ocean, forest, berry, violet, mono
-###ALT### alt text describing the image, 1 sentence
-###END###`, 1200, 0, 1800);
-  const f = extractSequentialFields(raw, ["TITLE","POST","TOPIC","AUDIENCE","HOOK","CTA","TIME","KEYWORDS","IMG_HEADLINE","IMG_SUB","IMG_EMOJI","IMG_PALETTE","ALT"]);
-  const c = t=>(t||"").trim();
-  let post = c(f.POST).replace(/\n{3,}/g,"\n\n");
-  if(!post) throw new Error("не успях да напиша поста");
-  if(post.length>500) post = post.slice(0,497).replace(/\s\S*$/,"")+"…";
-  const pal = c(f.IMG_PALETTE).toLowerCase().replace(/[^a-z]/g,"");
-  return {title:c(f.TITLE), post, topic:c(f.TOPIC).replace(/^#/,""), meta:{audience:c(f.AUDIENCE), hook:c(f.HOOK), cta:c(f.CTA), time:c(f.TIME), keywords:c(f.KEYWORDS)},
-    card:{headline:c(f.IMG_HEADLINE)||c(f.TITLE), sub:c(f.IMG_SUB), emoji:c(f.IMG_EMOJI).slice(0,4)||"✨", palette: THREADS_PALETTES[pal] ? pal : "ember"}, alt:c(f.ALT)};
+###END###`, 2400, 0, 3000);
+  const parts = (raw||"").split("###NEXT###");
+  const tail = parts.length>1 ? parts[parts.length-1] : raw;
+  const c = t=>(t||"").trim(), dash = t=>{ const v=c(t); return v==="-"||v==="—" ? "" : v; };
+  const variants = parts.slice(0, Math.max(1, parts.length-1)).slice(0,3).map(p=>{
+    const f = extractSequentialFields(p, ["FORMAT","SCORE","WHY","POST","TEMPLATE","BIG","HEADLINE","SUB","POINTS","MYTH","FACT","EMOJI","PALETTE","ALT"]);
+    let post = c(f.POST).replace(/\n{3,}/g,"\n\n"); if(post.length>500) post = post.slice(0,497).replace(/\s\S*$/,"")+"…";
+    const tpl = (c(f.TEMPLATE).toLowerCase().match(/stat|quote|myth|list|question/)||["quote"])[0];
+    const pal = c(f.PALETTE).toLowerCase().replace(/[^a-z]/g,"");
+    return {format:(c(f.FORMAT).toLowerCase().match(/contrarian|number|story|list|myth|question/)||[""])[0], score:+(c(f.SCORE).match(/\d+/)||[0])[0], why:c(f.WHY), post,
+      card:{template:tpl, big:dash(f.BIG).slice(0,8), headline:dash(f.HEADLINE), sub:dash(f.SUB), points:dash(f.POINTS).split("||").map(x=>x.trim()).filter(Boolean).slice(0,3),
+        myth:dash(f.MYTH), fact:dash(f.FACT), emoji:c(f.EMOJI).slice(0,4)||"✨", palette: THREADS_PALETTES[pal] ? pal : "ember"}, alt:c(f.ALT)};
+  }).filter(v=>v.post).sort((a,b)=>(b.score||0)-(a.score||0));
+  if(!variants.length) throw new Error("не успях да напиша поста");
+  const m = extractSequentialFields(tail, ["TITLE","TOPIC","AUDIENCE","TIME","KEYWORDS"]);
+  return {title:c(m.TITLE), topic:c(m.TOPIC).replace(/^#/,""), meta:{audience:c(m.AUDIENCE), time:c(m.TIME), keywords:c(m.KEYWORDS)}, variants};
 }
 async function genPoetry(topicLabel, subtopicName, levelHint) {
   const levelPart = levelHint ? ` Match the depth/register the learner chose: "${levelHint.label}" (${levelHint.hint}).` : "";
@@ -5273,7 +5301,7 @@ function Aperture() {
     } else if(isThreadsItem(item)){
       if(!existing?.threadsPost){
         const t = await genThreadsPost(topicPrompt, subItem.name, subLevelMeta);
-        await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), threadsPost:t.post, threadsTitle:t.title, threadsTopic:t.topic, threadsMeta:t.meta, threadsCard:t.card, threadsAlt:t.alt, threadsLevel:subLevel});
+        await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), threadsPost:t.variants[0].post, threadsVariants:t.variants, threadsTitle:t.title, threadsTopic:t.topic, threadsMeta:t.meta, threadsLevel:subLevel});
       }
     } else if(isPoetryItem(item)){
       if(!existing?.poemText){
@@ -7709,51 +7737,103 @@ function RemindersPanel({reminders,onDelete}){
     ))}
   </div>;
 }
+// the image card: a designed poster, drawn on a canvas (1080×1350) — glow, grain, giant faded glyph, highlighted words
 function drawThreadsCard(canvas, card, topic){
   const W=1080, H=1350; canvas.width=W; canvas.height=H; const g=canvas.getContext("2d");
-  const [bg,acc,soft,ink] = THREADS_PALETTES[card?.palette]||THREADS_PALETTES.ember;
-  const grad = g.createLinearGradient(0,0,W,H); grad.addColorStop(0,bg); grad.addColorStop(1,"#000000"); g.fillStyle=grad; g.fillRect(0,0,W,H);
-  g.globalAlpha=0.18; g.fillStyle=acc; g.beginPath(); g.arc(W*0.85,H*0.12,360,0,Math.PI*2); g.fill(); g.beginPath(); g.arc(W*0.05,H*0.95,300,0,Math.PI*2); g.fill(); g.globalAlpha=1;
-  g.fillStyle=acc; g.fillRect(90,170,120,10);
-  g.font='150px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.textBaseline="top"; g.fillText(card?.emoji||"✨", 84, 230);
-  const wrap=(text,font,maxW,lh,y,color,maxLines)=>{ g.font=font; g.fillStyle=color; const words=(text||"").split(/\s+/); let line="", lines=[];
-    for(const w of words){ const t=line?line+" "+w:w; if(g.measureText(t).width>maxW && line){ lines.push(line); line=w; } else line=t; } if(line) lines.push(line);
-    if(lines.length>maxLines){ lines=lines.slice(0,maxLines); lines[maxLines-1]=lines[maxLines-1].replace(/\s*\S*$/,"")+"…"; }
-    lines.forEach((l,i)=>g.fillText(l,90,y+i*lh)); return y+lines.length*lh; };
-  let y = wrap(card?.headline||"", '800 92px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif', W-180, 104, 450, ink, 5);
-  wrap(card?.sub||"", '400 44px Georgia,"Times New Roman",serif', W-180, 60, y+40, soft, 4);
-  if(topic){ g.font='600 34px system-ui,sans-serif'; g.fillStyle=acc; g.fillText(`• ${topic}`, 90, H-130); }
+  const P = THREADS_PALETTES[card?.palette] || THREADS_PALETTES.ember; const T = card?.template || "quote";
+  const SANS='system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif', SERIF='Georgia,"Times New Roman",serif', EMO='"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+  // ground + two glows
+  g.fillStyle=P.bg; g.fillRect(0,0,W,H);
+  const glow=(x,y,r,a)=>{ const rg=g.createRadialGradient(x,y,0,x,y,r); rg.addColorStop(0,P.glow+a); rg.addColorStop(1,P.glow+"00"); g.fillStyle=rg; g.fillRect(0,0,W,H); };
+  glow(W*0.92,H*0.08,820,P.light?"88":"aa"); glow(W*0.02,H*1.02,700,P.light?"55":"66");
+  // giant faded emoji as texture
+  g.save(); g.globalAlpha=P.light?0.10:0.13; g.font=`620px ${EMO}`; g.textBaseline="middle"; g.textAlign="center"; g.fillText(card?.emoji||"✨", W*0.80, H*0.70); g.restore();
+  // grain
+  const img=g.getImageData(0,0,W,H), d=img.data; for(let i=0;i<d.length;i+=4){ const n=(Math.random()-0.5)*(P.light?14:18); d[i]+=n; d[i+1]+=n; d[i+2]+=n; } g.putImageData(img,0,0);
+  g.textAlign="left"; g.textBaseline="alphabetic";
+  // text helpers: wrap, with *highlight* drawn as a marker stroke behind the words
+  const tokens = t => (t||"").split(/(\*[^*]+\*)/).filter(Boolean).flatMap(s=>{ const hi=/^\*.*\*$/.test(s); return s.replace(/\*/g,"").split(/\s+/).filter(Boolean).map(w=>({w,hi})); });
+  const layout=(text,font,maxW)=>{ g.font=font; const lines=[]; let cur=[]; const sp=g.measureText(" ").width;
+    for(const t of tokens(text)){ const tryW=[...cur,t].reduce((s,x)=>s+g.measureText(x.w).width,0)+sp*cur.length; if(tryW>maxW && cur.length){ lines.push(cur); cur=[t]; } else cur.push(t); }
+    if(cur.length) lines.push(cur); return {lines, sp}; };
+  const drawLines=(text,font,size,lh,x,y,maxW,color,maxLines,hiColor,strike)=>{ const {lines,sp}=layout(text,font,maxW); const L=lines.slice(0,maxLines); g.font=font;
+    L.forEach((ln,i)=>{ const by=y+i*lh;
+      // one marker behind each run of highlighted words
+      let cx=x, run=null; const runs=[];
+      ln.forEach((t,j)=>{ const w=g.measureText(t.w).width; if(t.hi){ if(run) run.w=cx+w-run.x; else run={x:cx, w}; } else if(run){ runs.push(run); run=null; } cx+=w+sp; }); if(run) runs.push(run);
+      runs.forEach(r=>{ g.save(); g.fillStyle=hiColor||P.acc; g.beginPath(); const rx=r.x-12, ry=by-size*0.84, rw=r.w+24, rh=size*1.06; g.roundRect?g.roundRect(rx,ry,rw,rh,14):g.rect(rx,ry,rw,rh); g.fill(); g.restore(); });
+      cx=x; ln.forEach(t=>{ const w=g.measureText(t.w).width; g.fillStyle = t.hi ? P.bg : color; g.fillText(t.w,cx,by); cx+=w+sp; });
+      if(strike){ const lw=cx-sp-x; g.save(); g.strokeStyle=P.acc; g.lineWidth=Math.max(6,size*0.1); g.lineCap="round"; g.beginPath(); g.moveTo(x-6,by-size*0.32); g.lineTo(x+lw+6,by-size*0.32); g.stroke(); g.restore(); } });
+    return y+L.length*lh; };
+  const fit=(text,weight,fam,maxSize,minSize,maxW,maxLines)=>{ for(let s=maxSize;s>=minSize;s-=4){ const f=`${weight} ${s}px ${fam}`; if(layout(text,f,maxW).lines.length<=maxLines) return s; } return minSize; };
+  const X=96, MW=W-2*X;
+  // top bar: emoji chip + format
+  g.font=`64px ${EMO}`; g.fillText(card?.emoji||"✨", X, 170);
+  g.fillStyle=P.acc; g.fillRect(X+92, 128, 120, 8);
+  let y=330;
+  if(T==="stat" && card.big){
+    const s=fit(card.big,"900",SANS,360,180,MW,1); g.font=`900 ${s}px ${SANS}`; g.fillStyle=P.acc; g.fillText(card.big, X-8, y+s*0.78); y+=s*0.95+40;
+    const hs=fit(card.headline,"800",SANS,76,48,MW,4); y=drawLines(card.headline,`800 ${hs}px ${SANS}`,hs,hs*1.12,X,y+hs,MW,P.ink,4);
+  } else if(T==="myth" && card.myth){
+    g.font=`700 34px ${SANS}`; g.fillStyle=P.soft; g.fillText((card.mythLabel||"МИТ").toUpperCase(), X, y); y+=24;
+    const ms=fit(card.myth,"700",SANS,64,42,MW,3); y=drawLines(card.myth,`700 ${ms}px ${SANS}`,ms,ms*1.15,X,y+ms,MW,P.soft,3,null,true);
+    y+=70; g.font=`800 34px ${SANS}`; g.fillStyle=P.acc; g.fillText((card.factLabel||"ФАКТ").toUpperCase(), X, y); y+=24;
+    const fs=fit(card.fact||card.headline,"800",SANS,84,50,MW,4); y=drawLines(card.fact||card.headline,`800 ${fs}px ${SANS}`,fs,fs*1.12,X,y+fs,MW,P.ink,4);
+  } else if(T==="list" && card.points?.length){
+    const hs=fit(card.headline,"800",SANS,80,50,MW,3); y=drawLines(card.headline,`800 ${hs}px ${SANS}`,hs,hs*1.12,X,y+hs*0.2,MW,P.ink,3)+50;
+    card.points.forEach((pt,i)=>{ g.fillStyle=P.acc; g.beginPath(); g.arc(X+34,y+10,34,0,Math.PI*2); g.fill(); g.fillStyle=P.bg; g.font=`900 40px ${SANS}`; g.textAlign="center"; g.fillText(String(i+1),X+34,y+24); g.textAlign="left";
+      const ps=fit(pt,"600",SANS,50,36,MW-110,2); y=drawLines(pt,`600 ${ps}px ${SANS}`,ps,ps*1.18,X+100,y+ps*0.45,MW-110,P.ink,2)+46; });
+  } else if(T==="question"){
+    g.font=`900 300px ${SERIF}`; g.fillStyle=P.acc; g.fillText("?", W-280, 420);
+    const hs=fit(card.headline,"800",SANS,104,60,MW-120,5); y=drawLines(card.headline,`800 ${hs}px ${SANS}`,hs,hs*1.1,X,y+hs+40,MW-60,P.ink,5);
+  } else {
+    g.font=`900 260px ${SERIF}`; g.fillStyle=P.acc; g.fillText("“", X-16, 470);
+    const hs=fit(card.headline,"700",SERIF,96,58,MW,6); y=drawLines(card.headline,`700 ${hs}px ${SERIF}`,hs,hs*1.15,X,520,MW,P.ink,6);
+  }
+  if(card?.sub){ const ss=fit(card.sub,"400",SERIF,46,34,MW,3); drawLines(card.sub,`italic 400 ${ss}px ${SERIF}`,ss,ss*1.3,X,Math.min(y+70,H-290),MW,P.soft,3); }
+  // footer: topic chip + "save" nudge
+  g.fillStyle=P.light?"rgba(0,0,0,0.08)":"rgba(255,255,255,0.08)"; g.fillRect(X, H-170, MW, 2);
+  g.font=`700 34px ${SANS}`; g.fillStyle=P.acc; if(topic) g.fillText(topic, X, H-104);
+  g.textAlign="right"; g.font=`600 32px ${SANS}`; g.fillStyle=P.soft; g.fillText(/[а-я]/i.test((card?.headline||"")+topic) ? "запази за после 🔖" : "save for later 🔖", W-X, H-104); g.textAlign="left";
 }
 function ThreadsPanel({loading,data}){
-  const ref = useRef(null); const [copied,setCopied] = useState("");
-  useEffect(()=>{ if(ref.current && data?.threadsCard) drawThreadsCard(ref.current, data.threadsCard, data.threadsTopic); }, [data?.threadsCard, data?.threadsTopic]);
+  const ref = useRef(null); const [copied,setCopied] = useState(""); const [pick,setPick] = useState(0);
+  // older posts (one variant) still open
+  const variants = data?.threadsVariants?.length ? data.threadsVariants : (data?.threadsPost ? [{post:data.threadsPost, card:{template:"quote", headline:data.threadsCard?.headline, sub:data.threadsCard?.sub, emoji:data.threadsCard?.emoji, palette:THREADS_PALETTES[data.threadsCard?.palette]?data.threadsCard.palette:"ember"}, alt:data.threadsAlt}] : []);
+  const v = variants[Math.min(pick, variants.length-1)];
+  useEffect(()=>{ if(ref.current && v?.card) drawThreadsCard(ref.current, v.card, data?.threadsTopic); }, [pick, data?.threadsTopic, variants.length]);
   if(loading) return <Spinner label="пиша поста…"/>;
-  if(!data?.threadsPost) return null;
+  if(!v) return null;
   const copy = async (t,k)=>{ try{ await navigator.clipboard.writeText(t); setCopied(k); setTimeout(()=>setCopied(""),1500); }catch(_){ } };
-  const download = ()=>{ const a=document.createElement("a"); a.href=ref.current.toDataURL("image/png"); a.download=`${latinSlug(data.threadsTitle||"threads")}.png`; document.body.appendChild(a); a.click(); a.remove(); };
+  const download = ()=>{ const a=document.createElement("a"); a.href=ref.current.toDataURL("image/png"); a.download=`${latinSlug(data.threadsTitle||"threads")}-${pick+1}.png`; document.body.appendChild(a); a.click(); a.remove(); };
   const share = async ()=>{ try{ const blob = await new Promise(r=>ref.current.toBlob(r,"image/png")); const file = new File([blob], "threads.png", {type:"image/png"});
-      if(navigator.canShare?.({files:[file]})) await navigator.share({files:[file], text:data.threadsPost}); else download(); }catch(_){ } };
-  const m = data.threadsMeta||{}; const len = data.threadsPost.length;
+      if(navigator.canShare?.({files:[file]})) await navigator.share({files:[file], text:v.post}); else download(); }catch(_){ } };
+  const m = data.threadsMeta||{};
   return <div className="space-y-4">
     {data.threadsTitle && <div className="font-display text-lg font-bold text-stone-100">{data.threadsTitle}</div>}
+    {variants.length>1 && <div className="flex flex-wrap gap-2">{variants.map((x,i)=>(
+      <button key={i} onClick={()=>setPick(i)} className={`text-left px-3 py-2 rounded-lg border ${i===pick?"border-stone-200 bg-stone-800":"border-stone-700 hover:border-stone-500"}`}>
+        <div className="font-read text-sm text-stone-100">{i===0?"★ ":""}{THREADS_FORMATS[x.format]||`Вариант ${i+1}`}</div>
+        <div className="font-mono-cal text-[10px] text-stone-400">{x.score?`${x.score}/10 · `:""}{x.why||""}</div>
+      </button>))}</div>}
     <div className="rounded-2xl border border-stone-700 bg-stone-900 p-4 space-y-3">
       <div className="flex items-center gap-2"><div className="w-9 h-9 rounded-full bg-stone-700 flex items-center justify-center">🧵</div>
         <div className="font-mono-cal text-xs text-stone-400">Threads · преглед{data.threadsTopic && <span className="text-stone-300"> · {data.threadsTopic}</span>}</div></div>
-      <p className="font-read text-stone-100 whitespace-pre-line leading-relaxed">{data.threadsPost}</p>
-      <canvas ref={ref} aria-label={data.threadsAlt||"изображение към поста"} className="w-full rounded-xl border border-stone-800" style={{aspectRatio:"4/5"}}/>
-      <div className="font-mono-cal text-[10px] text-stone-500">{len}/500 символа</div>
+      <p className="font-read text-stone-100 whitespace-pre-line leading-relaxed">{v.post}</p>
+      <canvas ref={ref} aria-label={v.alt||"изображение към поста"} className="w-full rounded-xl border border-stone-800" style={{aspectRatio:"4/5"}}/>
+      <div className="font-mono-cal text-[10px] text-stone-500">{v.post.length}/500 символа</div>
     </div>
     <div className="flex flex-wrap gap-2">
-      <button onClick={()=>copy(data.threadsPost,"post")} className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-2 rounded-lg bg-stone-100 text-stone-900">{copied==="post"?"✓ копирано":"📋 Копирай поста"}</button>
+      <button onClick={()=>copy(v.post,"post")} className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-2 rounded-lg bg-stone-100 text-stone-900">{copied==="post"?"✓ копирано":"📋 Копирай поста"}</button>
       <button onClick={download} className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-2 rounded-lg border border-stone-600 text-stone-200">⬇ Изображение (PNG)</button>
       <button onClick={share} className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-2 rounded-lg border border-stone-600 text-stone-200">📤 Сподели</button>
-      <a href={`https://www.threads.net/intent/post?text=${encodeURIComponent(data.threadsPost)}`} target="_blank" rel="noopener noreferrer" className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-2 rounded-lg border border-stone-600 text-stone-200">↗ Отвори в Threads</a>
+      <a href={`https://www.threads.net/intent/post?text=${encodeURIComponent(v.post)}`} target="_blank" rel="noopener noreferrer" className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-2 rounded-lg border border-stone-600 text-stone-200">↗ Отвори в Threads</a>
     </div>
     <div className="rounded-lg border border-stone-800 p-3 space-y-1.5 font-read text-sm">
       <div className="font-mono-cal text-[10px] uppercase tracking-wide text-stone-500">Мета данни</div>
-      {[["Тема (topic tag)",data.threadsTopic],["За кого",m.audience],["Тип кука",m.hook],["Призив",m.cta],["Кога да публикуваш",m.time],["Ключови думи",m.keywords],["Alt текст",data.threadsAlt]].filter(([,v])=>v).map(([k,v])=>
-        <div key={k} className="flex gap-2"><span className="text-stone-500 w-36 shrink-0">{k}</span><span className="text-stone-200">{v}</span></div>)}
-      {data.threadsAlt && <button onClick={()=>copy(data.threadsAlt,"alt")} className="font-mono-cal text-[10px] uppercase tracking-wide text-stone-400 hover:text-stone-200">{copied==="alt"?"✓ копирано":"📋 копирай alt текста"}</button>}
+      {[["Тема (topic tag)",data.threadsTopic],["Формат",THREADS_FORMATS[v.format]],["Защо работи",v.why],["За кого",m.audience],["Кога да публикуваш",m.time],["Ключови думи",m.keywords],["Alt текст",v.alt]].filter(([,x])=>x).map(([k,x])=>
+        <div key={k} className="flex gap-2"><span className="text-stone-500 w-36 shrink-0">{k}</span><span className="text-stone-200">{x}</span></div>)}
+      {v.alt && <button onClick={()=>copy(v.alt,"alt")} className="font-mono-cal text-[10px] uppercase tracking-wide text-stone-400 hover:text-stone-200">{copied==="alt"?"✓ копирано":"📋 копирай alt текста"}</button>}
     </div>
     <p className="font-read text-xs text-stone-500">Публикуването става от твоя профил: копирай поста или „Отвори в Threads“, после добави изображението.</p>
   </div>;
