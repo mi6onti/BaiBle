@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-28 · 21:05";
+const APP_VERSION = "2026-12-29 · 12:10";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -1082,6 +1082,43 @@ Output as blocks separated by a blank line, each block exactly 3 lines: quote te
 
 // Poetry: a poem tied to the topic — a REAL one only when it is public domain and the exact text is known,
 // otherwise an original poem written for the topic (clearly labelled as such).
+// 🧵 a Threads post: a hook-first text (≤ 500 characters, Threads' limit), its metadata, and the text for an image card
+const THREADS_PALETTES = {
+  ember:["#1c1410","#f59e0b","#fde68a","#fff7ed"], ocean:["#0b1a2b","#38bdf8","#bae6fd","#f0f9ff"], forest:["#0f1f17","#34d399","#bbf7d0","#f0fdf4"],
+  berry:["#1f0f1a","#f472b6","#fbcfe8","#fdf2f8"], violet:["#16112b","#a78bfa","#ddd6fe","#f5f3ff"], mono:["#111111","#e5e5e5","#a3a3a3","#fafafa"],
+};
+async function genThreadsPost(topicLabel, subtopicName, levelHint){
+  const raw = await callClaudeRaw(`Write ONE catchy post for Threads about "${subtopicName}" (within the broader context of "${topicLabel}").
+- The FIRST line is a scroll-stopping hook (a surprising fact, a question, a bold claim — honest, no clickbait lies).
+- Then 2-5 short lines that deliver real value from the material; short sentences, line breaks between ideas, at most 2 emoji.
+- End with a light call to talk (a question to the reader).
+- The whole post: at most 480 characters. No hashtags in the text (Threads uses ONE topic tag, given separately).
+- Only facts you are sure of; if you quote, the quote must be real and attributed.
+Write in the SAME language as the topic (Cyrillic = BULGARIAN, never Russian). Never use the " character.
+Output EXACTLY:
+###TITLE### a headline for this post (internal, 4-8 words)
+###POST### the post text, with real line breaks
+###TOPIC### one Threads topic tag, 1-3 words, no #
+###AUDIENCE### who it is for, a few words
+###HOOK### the type of hook used, 2-4 words
+###CTA### the call to action, a few words
+###TIME### best time to post (weekday + hour range), short
+###KEYWORDS### 4-6 keywords, comma separated
+###IMG_HEADLINE### text on the image: 3-8 punchy words
+###IMG_SUB### a line under it: 6-14 words
+###IMG_EMOJI### one emoji for the image
+###IMG_PALETTE### one of: ember, ocean, forest, berry, violet, mono
+###ALT### alt text describing the image, 1 sentence
+###END###`, 1200, 0, 1800);
+  const f = extractSequentialFields(raw, ["TITLE","POST","TOPIC","AUDIENCE","HOOK","CTA","TIME","KEYWORDS","IMG_HEADLINE","IMG_SUB","IMG_EMOJI","IMG_PALETTE","ALT"]);
+  const c = t=>(t||"").trim();
+  let post = c(f.POST).replace(/\n{3,}/g,"\n\n");
+  if(!post) throw new Error("не успях да напиша поста");
+  if(post.length>500) post = post.slice(0,497).replace(/\s\S*$/,"")+"…";
+  const pal = c(f.IMG_PALETTE).toLowerCase().replace(/[^a-z]/g,"");
+  return {title:c(f.TITLE), post, topic:c(f.TOPIC).replace(/^#/,""), meta:{audience:c(f.AUDIENCE), hook:c(f.HOOK), cta:c(f.CTA), time:c(f.TIME), keywords:c(f.KEYWORDS)},
+    card:{headline:c(f.IMG_HEADLINE)||c(f.TITLE), sub:c(f.IMG_SUB), emoji:c(f.IMG_EMOJI).slice(0,4)||"✨", palette: THREADS_PALETTES[pal] ? pal : "ember"}, alt:c(f.ALT)};
+}
 async function genPoetry(topicLabel, subtopicName, levelHint) {
   const levelPart = levelHint ? ` Match the depth/register the learner chose: "${levelHint.label}" (${levelHint.hint}).` : "";
   const raw = await callClaudeRaw(
@@ -2176,6 +2213,7 @@ function isCompareItem(item){ return typeof item==="object" && item!==null && !!
 function isTimelineItem(item){ return typeof item==="object" && item!==null && !!item.isTimeline; }
 function isButterflyItem(item){ return typeof item==="object" && item!==null && !!item.isButterfly; }
 function isPoetryItem(item){ return typeof item==="object" && item!==null && !!item.isPoetry; }
+function isThreadsItem(item){ return typeof item==="object" && item!==null && !!item.isThreads; }
 // Любопитно: its answers are treated like quotes (habits, explore options, follow-up questions)
 function answersAsQuotes(qs){ return (qs||[]).filter(q=>q.answered && q.answer).map(q=>({quote:q.answer, author:`Отговор на: ${q.q}`, role:"", qid:q.id})); }
 function nodeHasContent(nd){
@@ -5232,6 +5270,11 @@ function Aperture() {
         const {scenario,ripples} = await genButterflyEffect(topicPrompt, subItem.name, subLevelMeta);
         await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), butterflyScenario:scenario, butterflyRipples:ripples, butterflyLevel:subLevel, tunedButterfly:existing?.tunedButterfly||false});
       }
+    } else if(isThreadsItem(item)){
+      if(!existing?.threadsPost){
+        const t = await genThreadsPost(topicPrompt, subItem.name, subLevelMeta);
+        await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), threadsPost:t.post, threadsTitle:t.title, threadsTopic:t.topic, threadsMeta:t.meta, threadsCard:t.card, threadsAlt:t.alt, threadsLevel:subLevel});
+      }
     } else if(isPoetryItem(item)){
       if(!existing?.poemText){
         const p = await genPoetry(topicPrompt, subItem.name, subLevelMeta);
@@ -5539,7 +5582,7 @@ function Aperture() {
               isTimeline={isTimelineItem(curNodeItem)}
               isButterfly={isButterflyItem(curNodeItem)}
               isExperiments={isExperimentsItem(curNodeItem)}
-              isPoetry={isPoetryItem(curNodeItem)}
+              isPoetry={isPoetryItem(curNodeItem)} isThreads={isThreadsItem(curNodeItem)}
               isReminders={isRemindersItem(curNodeItem)}
               isInteresting={isInterestingItem(curNodeItem)} isCustomApp={!!curNodeItem?.isCustomApp || isMyAppItem(curNodeItem)} onRunApp={guestPlanId?null:runAppOn} appRunBusy={appRunBusy} onAppState={guestPlanId?null:saveAppState} onRepairApp={guestPlanId?null:repairFreeApp} repairingApp={repairingApp}
               onSaveMine={guestPlanId?null:saveMyApp} onRemoveMine={guestPlanId?null:removeMyApp} savingMine={savingMine} myApps={myApps} interesting={hierarchy[subtopicIdx].interesting||[]}
@@ -5778,6 +5821,7 @@ const PODCAST_SECTIONS = {
   isConfession:["Признание на AI","Честен разказ от гледната точка на AI за това как „вижда“ темата и къде са границите на разбирането му."],
   isInterview:["Интервю","Водещият задава на госта лични въпроси за неговите виждания и опит по темата."],
   isHumor:["Хумор","Леки, остроумни моменти по темата: абсурдна аналогия, саркастично определение, шеговита рецензия."],
+  isThreads:["Threads пост","Catchy пост за Threads за това — със заглавие, мета данни и изображение (карта 4:5), готов за публикуване."],
   isActionPlan:["Rework","Конкретен план за действие на етапи: какво да направи слушателят след епизода."],
   isExperiments:["Експерименти","Безопасни домашни експерименти, с които слушателят сам да провери идеята: хипотеза, материали, стъпки, очакван резултат."],
   isSimulation:["Симулация","Мисловна симулация: какво става, ако променим даден параметър, и как основните величини си влияят."],
@@ -6035,7 +6079,7 @@ function sectionTitle(item){ return item?.catchy ? `${subName(item)} · ${item.c
 
 // ── Desktop режим ── every section is an "app"; inside an app you move through all the plan's topics,
 // and "Прочети още" takes the same section of the same topic one level deeper.
-const DESKTOP_ICONS = {isPreface:"📜",isGlossary:"📖",isOverview:"🔭",isInvestment:"💹",isPrediction:"🔮",isExamples:"🛠️",isResources:"🔗",isEncyclopedia:"📚",isBefore:"⏳",isTimeline:"🗓️",isButterfly:"🦋",isCompare:"⚖️",isQuotes:"💬",isPoetry:"🪶",isReminders:"🌱",isInteresting:"💡",isNotes:"📒",isCustomApp:"✨",isBooks:"📕",isBible:"✝️",isSocratic:"🏛️",isConfession:"🤖",isInterview:"🎙️",isHumor:"😄",isActionPlan:"🧭",isExperiments:"🧪",isSimulation:"🎛️",isGames:"🧩",isAppIdeas:"📱",isTest:"✅",isShopping:"🛒",isNext:"🔀",isInception:"🌀"};
+const DESKTOP_ICONS = {isThreads:"🧵",isPreface:"📜",isGlossary:"📖",isOverview:"🔭",isInvestment:"💹",isPrediction:"🔮",isExamples:"🛠️",isResources:"🔗",isEncyclopedia:"📚",isBefore:"⏳",isTimeline:"🗓️",isButterfly:"🦋",isCompare:"⚖️",isQuotes:"💬",isPoetry:"🪶",isReminders:"🌱",isInteresting:"💡",isNotes:"📒",isCustomApp:"✨",isBooks:"📕",isBible:"✝️",isSocratic:"🏛️",isConfession:"🤖",isInterview:"🎙️",isHumor:"😄",isActionPlan:"🧭",isExperiments:"🧪",isSimulation:"🎛️",isGames:"🧩",isAppIdeas:"📱",isTest:"✅",isShopping:"🛒",isNext:"🔀",isInception:"🌀"};
 // the regular (non-news) full section list, same items as the plan's own builder
 async function buildStandardSections(topicPrompt, sub, levelMeta){
   if(SOURCE_TEXT) return sourceSectionList();
@@ -6401,7 +6445,7 @@ function SubsubList({topic,subtopic,onBack,onPick,onChangeLevel,currentLevel,onG
   </div>;
 }
 
-function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception,isGlossary,isExamples,isResources,isShopping,isEncyclopedia,isBefore,isCompare,isTimeline,isButterfly,isExperiments,isInterview,isInvestment,isPrediction,isQuotes,isBooks,isBible,isActionPlan,isSocratic,isTest,isSimulation,isGames,isAppIdeas,isConfession,isHumor,isCurious,onBack,tab,setTab,nodeData,loadingLevels,loadingBlend,error,onRetryLevels,onRetryPreface,onOpenPrefaceEntry,onRetryNext,onOpenNextEntry,onRetryInception,onOpenInceptionEntry,onRetryGlossary,onRetryEssay,onRetryExamples,onRetryResources,onRetryShopping,onRetryEncyclopedia,onRetryBefore,onRetryCompare,onRetryTimeline,onRetryButterfly,onRetryExperiments,onRetryInterview,onInterviewAnswerChange,onRetryQuotes,onRetryBooks,onRetryBible,onRetryActionPlan,onRetrySocratic,onRetryTest,onRetrySimulation,onSelectCrossword,onSelectCryptic,onSelectOpposites,onSelectConnections,onSelectMillionaire,onBackToGamesMenu,onCrosswordInputChange,onCrypticInputChange,onOppositesInputChange,onConnectionsStateChange,onMillionaireStateChange,onRetryConfession,onRetryAppIdeas,onRetryHumor,onRetryCurious,onAsk,curiosityQuestions,onTuneAbstraction,onTuneBlend,onTunePreface,onTuneNext,onTuneInception,onTuneGlossary,onTuneEssay,onTuneExamples,onTuneResources,onTuneShopping,onTuneEncyclopedia,onTuneBefore,onTuneCompare,onTuneTimeline,onTuneButterfly,onTuneExperiments,onTuneInterview,onRetryInvestment,onTuneInvestment,onRetryPrediction,onTunePrediction,onPredict,onTuneQuotes,onTuneBooks,onTuneBible,onTuneActionPlan,onTuneSocratic,onTuneTest,onTuneSimulation,onTuneGames,onTuneAppIdeas,onTuneConfession,onTuneHumor,onUnitConfused,onUnitUnconfused,prefs,topLevel,canBlend,onGenerateBlend,isPoetry,isReminders,reminders,onRemind,remindBusy,onDeleteReminder,onRetryPoetry,onTunePoetry,isInteresting,isCustomApp,onRunApp,appRunBusy,onAppState,onRepairApp,repairingApp,onSaveMine,onRemoveMine,savingMine,myApps,interesting,onOpenInterest,onDeleteInterest,onExploreQuote,interestBusy,interestErr,onSuggestQuotes,suggestBusy,isNotes,notesSub,noteTools,onDeleteNote,onDeleteLater,pendingJobs,onSource,highlightSrc,onOpenNotes}){
+function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception,isGlossary,isExamples,isResources,isShopping,isEncyclopedia,isBefore,isCompare,isTimeline,isButterfly,isExperiments,isInterview,isInvestment,isPrediction,isQuotes,isBooks,isBible,isActionPlan,isSocratic,isTest,isSimulation,isGames,isAppIdeas,isConfession,isHumor,isCurious,onBack,tab,setTab,nodeData,loadingLevels,loadingBlend,error,onRetryLevels,onRetryPreface,onOpenPrefaceEntry,onRetryNext,onOpenNextEntry,onRetryInception,onOpenInceptionEntry,onRetryGlossary,onRetryEssay,onRetryExamples,onRetryResources,onRetryShopping,onRetryEncyclopedia,onRetryBefore,onRetryCompare,onRetryTimeline,onRetryButterfly,onRetryExperiments,onRetryInterview,onInterviewAnswerChange,onRetryQuotes,onRetryBooks,onRetryBible,onRetryActionPlan,onRetrySocratic,onRetryTest,onRetrySimulation,onSelectCrossword,onSelectCryptic,onSelectOpposites,onSelectConnections,onSelectMillionaire,onBackToGamesMenu,onCrosswordInputChange,onCrypticInputChange,onOppositesInputChange,onConnectionsStateChange,onMillionaireStateChange,onRetryConfession,onRetryAppIdeas,onRetryHumor,onRetryCurious,onAsk,curiosityQuestions,onTuneAbstraction,onTuneBlend,onTunePreface,onTuneNext,onTuneInception,onTuneGlossary,onTuneEssay,onTuneExamples,onTuneResources,onTuneShopping,onTuneEncyclopedia,onTuneBefore,onTuneCompare,onTuneTimeline,onTuneButterfly,onTuneExperiments,onTuneInterview,onRetryInvestment,onTuneInvestment,onRetryPrediction,onTunePrediction,onPredict,onTuneQuotes,onTuneBooks,onTuneBible,onTuneActionPlan,onTuneSocratic,onTuneTest,onTuneSimulation,onTuneGames,onTuneAppIdeas,onTuneConfession,onTuneHumor,onUnitConfused,onUnitUnconfused,prefs,topLevel,canBlend,onGenerateBlend,isPoetry,isThreads,isReminders,reminders,onRemind,remindBusy,onDeleteReminder,onRetryPoetry,onTunePoetry,isInteresting,isCustomApp,onRunApp,appRunBusy,onAppState,onRepairApp,repairingApp,onSaveMine,onRemoveMine,savingMine,myApps,interesting,onOpenInterest,onDeleteInterest,onExploreQuote,interestBusy,interestErr,onSuggestQuotes,suggestBusy,isNotes,notesSub,noteTools,onDeleteNote,onDeleteLater,pendingJobs,onSource,highlightSrc,onOpenNotes}){
   const unitConfused=!!nodeData?.unitConfused;
 
   if(isPreface){
@@ -6663,6 +6707,13 @@ function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception
       </div>
     </div>
   </>;
+  if(isThreads){
+    return <div className="space-y-5">
+      {head("text-stone-200")}
+      {error&&<ErrorNote message={error}/>}
+      <ThreadsPanel loading={loadingLevels} data={nodeData}/>
+    </div>;
+  }
   if(isPoetry){
     return <div className="space-y-5">
       {head("text-rose-300")}
@@ -7658,6 +7709,55 @@ function RemindersPanel({reminders,onDelete}){
     ))}
   </div>;
 }
+function drawThreadsCard(canvas, card, topic){
+  const W=1080, H=1350; canvas.width=W; canvas.height=H; const g=canvas.getContext("2d");
+  const [bg,acc,soft,ink] = THREADS_PALETTES[card?.palette]||THREADS_PALETTES.ember;
+  const grad = g.createLinearGradient(0,0,W,H); grad.addColorStop(0,bg); grad.addColorStop(1,"#000000"); g.fillStyle=grad; g.fillRect(0,0,W,H);
+  g.globalAlpha=0.18; g.fillStyle=acc; g.beginPath(); g.arc(W*0.85,H*0.12,360,0,Math.PI*2); g.fill(); g.beginPath(); g.arc(W*0.05,H*0.95,300,0,Math.PI*2); g.fill(); g.globalAlpha=1;
+  g.fillStyle=acc; g.fillRect(90,170,120,10);
+  g.font='150px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.textBaseline="top"; g.fillText(card?.emoji||"✨", 84, 230);
+  const wrap=(text,font,maxW,lh,y,color,maxLines)=>{ g.font=font; g.fillStyle=color; const words=(text||"").split(/\s+/); let line="", lines=[];
+    for(const w of words){ const t=line?line+" "+w:w; if(g.measureText(t).width>maxW && line){ lines.push(line); line=w; } else line=t; } if(line) lines.push(line);
+    if(lines.length>maxLines){ lines=lines.slice(0,maxLines); lines[maxLines-1]=lines[maxLines-1].replace(/\s*\S*$/,"")+"…"; }
+    lines.forEach((l,i)=>g.fillText(l,90,y+i*lh)); return y+lines.length*lh; };
+  let y = wrap(card?.headline||"", '800 92px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif', W-180, 104, 450, ink, 5);
+  wrap(card?.sub||"", '400 44px Georgia,"Times New Roman",serif', W-180, 60, y+40, soft, 4);
+  if(topic){ g.font='600 34px system-ui,sans-serif'; g.fillStyle=acc; g.fillText(`• ${topic}`, 90, H-130); }
+}
+function ThreadsPanel({loading,data}){
+  const ref = useRef(null); const [copied,setCopied] = useState("");
+  useEffect(()=>{ if(ref.current && data?.threadsCard) drawThreadsCard(ref.current, data.threadsCard, data.threadsTopic); }, [data?.threadsCard, data?.threadsTopic]);
+  if(loading) return <Spinner label="пиша поста…"/>;
+  if(!data?.threadsPost) return null;
+  const copy = async (t,k)=>{ try{ await navigator.clipboard.writeText(t); setCopied(k); setTimeout(()=>setCopied(""),1500); }catch(_){ } };
+  const download = ()=>{ const a=document.createElement("a"); a.href=ref.current.toDataURL("image/png"); a.download=`${latinSlug(data.threadsTitle||"threads")}.png`; document.body.appendChild(a); a.click(); a.remove(); };
+  const share = async ()=>{ try{ const blob = await new Promise(r=>ref.current.toBlob(r,"image/png")); const file = new File([blob], "threads.png", {type:"image/png"});
+      if(navigator.canShare?.({files:[file]})) await navigator.share({files:[file], text:data.threadsPost}); else download(); }catch(_){ } };
+  const m = data.threadsMeta||{}; const len = data.threadsPost.length;
+  return <div className="space-y-4">
+    {data.threadsTitle && <div className="font-display text-lg font-bold text-stone-100">{data.threadsTitle}</div>}
+    <div className="rounded-2xl border border-stone-700 bg-stone-900 p-4 space-y-3">
+      <div className="flex items-center gap-2"><div className="w-9 h-9 rounded-full bg-stone-700 flex items-center justify-center">🧵</div>
+        <div className="font-mono-cal text-xs text-stone-400">Threads · преглед{data.threadsTopic && <span className="text-stone-300"> · {data.threadsTopic}</span>}</div></div>
+      <p className="font-read text-stone-100 whitespace-pre-line leading-relaxed">{data.threadsPost}</p>
+      <canvas ref={ref} aria-label={data.threadsAlt||"изображение към поста"} className="w-full rounded-xl border border-stone-800" style={{aspectRatio:"4/5"}}/>
+      <div className="font-mono-cal text-[10px] text-stone-500">{len}/500 символа</div>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <button onClick={()=>copy(data.threadsPost,"post")} className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-2 rounded-lg bg-stone-100 text-stone-900">{copied==="post"?"✓ копирано":"📋 Копирай поста"}</button>
+      <button onClick={download} className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-2 rounded-lg border border-stone-600 text-stone-200">⬇ Изображение (PNG)</button>
+      <button onClick={share} className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-2 rounded-lg border border-stone-600 text-stone-200">📤 Сподели</button>
+      <a href={`https://www.threads.net/intent/post?text=${encodeURIComponent(data.threadsPost)}`} target="_blank" rel="noopener noreferrer" className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-2 rounded-lg border border-stone-600 text-stone-200">↗ Отвори в Threads</a>
+    </div>
+    <div className="rounded-lg border border-stone-800 p-3 space-y-1.5 font-read text-sm">
+      <div className="font-mono-cal text-[10px] uppercase tracking-wide text-stone-500">Мета данни</div>
+      {[["Тема (topic tag)",data.threadsTopic],["За кого",m.audience],["Тип кука",m.hook],["Призив",m.cta],["Кога да публикуваш",m.time],["Ключови думи",m.keywords],["Alt текст",data.threadsAlt]].filter(([,v])=>v).map(([k,v])=>
+        <div key={k} className="flex gap-2"><span className="text-stone-500 w-36 shrink-0">{k}</span><span className="text-stone-200">{v}</span></div>)}
+      {data.threadsAlt && <button onClick={()=>copy(data.threadsAlt,"alt")} className="font-mono-cal text-[10px] uppercase tracking-wide text-stone-400 hover:text-stone-200">{copied==="alt"?"✓ копирано":"📋 копирай alt текста"}</button>}
+    </div>
+    <p className="font-read text-xs text-stone-500">Публикуването става от твоя профил: копирай поста или „Отвори в Threads“, после добави изображението.</p>
+  </div>;
+}
 function PoetryPanel({loading,data,tuned,onTune}){
   if(loading) return <Spinner label="търся подходящ стих…"/>;
   if(!data?.poemText) return null;
@@ -7876,6 +7976,7 @@ const EXPLORE_GROUPS = [
   {id:"hist", label:"🕰 История",       keys:["isBefore","isTimeline","isButterfly"]},
   {id:"fun",  label:"🎉 Забавни",       keys:["isExperiments","isConfession","isHumor"]},
   {id:"play", label:"🎮 Игри и тест",   keys:["isGames","isTest"], games:true},
+  {id:"social", label:"📣 Social",      keys:["isThreads"], always:true},
 ];
 const GROUPED_KEYS = EXPLORE_GROUPS.flatMap(g=>g.keys);
 // 🎮 the games themselves are options in the „Игри и тест“ dropdown (all live in one Игри entry per quote)
@@ -7990,7 +8091,8 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,onlyGroup,topicLevel,habit
     setGroupState({list:null, busy:true, err:false});
     try{
       const keysHere = g.keys.filter(k=>!(exclude && exclude.key===k));
-      const list = keysHere.length ? await genGroupSuggestions(q.quote, keysHere, exclude?.catchy||"") : [];
+      const list = g.always ? keysHere.map(k=>({key:k, catchy:"", autoTitle:true, hint:(PODCAST_SECTIONS[k]?.[1]||"").split(/\s—\s|\.\s/)[0]})) // 📣 any item can become a post
+        : keysHere.length ? await genGroupSuggestions(q.quote, keysHere, exclude?.catchy||"") : [];
       GROUP_SUG[gKey] = list; setGroupState({list, busy:false, err:false});
     }catch(e){ setGroupState({list:null, busy:false, err:true}); }
   }
