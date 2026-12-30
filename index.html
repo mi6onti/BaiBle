@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-30 · 00:40";
+const APP_VERSION = "2026-12-30 · 12:45";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -1090,6 +1090,12 @@ const MENTOR_FORMATS = {
   reverse:  {icon:"🔄", name:"Обратният ефект",          how:`HOOK = a surprising, counterintuitive truth about this. LABEL = the paradox as a principle, e.g. "Колкото повече X, толкова по-малко Y". ITEMS = 3-5 practical ideas that follow from it: idea || one line why.`},
   routine:  {icon:"⏱️", name:"Рутина за дълбока работа", how:`HOOK = a bold, specific outcome promise. LABEL = the time frame, e.g. "25 минути на ден, 30 дни". ITEMS = 3-5 steps of a focused routine: time or duration || what to do. CLOSER = a consistency challenge.`},
   compound: {icon:"📈", name:"Силата на натрупването",   how:`HOOK = "Какво става, ако …" — a small repeated action. ITEMS = 3-5 milestones over time: point in time || the result by then (honest, not exaggerated). LABEL = effort vs result in one line, e.g. "10 минути на ден → умение за цял живот". CLOSER = a short motivating takeaway.`},
+  contrarian:{icon:"🙃", name:"Обратно на очакваното", how:`HOOK = a belief most people hold about this, flipped. LABEL = the new rule in one line. ITEMS = 2-4 lines: why || the mechanism or evidence. CLOSER = what to do differently from now on.`},
+  number:   {icon:"🔢", name:"Изненадващо число",       how:`LABEL = ONE striking, well-established number (or a plain proportion if you are not sure of an exact figure). HOOK = what it means in one sentence. ITEMS = 2-3 lines: what follows from it || what to do about it. CLOSER = a line to remember.`},
+  story:    {icon:"📖", name:"Мини история",            how:`HOOK = the opening scene of a short story (a real case, or clearly an illustration). ITEMS = 3-4 beats: moment || what happened. LABEL = the lesson of the story. CLOSER = how it applies to the reader.`},
+  list:     {icon:"🧩", name:"3 неочевидни неща",        how:`HOOK = a promise of 3 things most people miss. ITEMS = exactly 3 lines: the non-obvious thing || why it matters. LABEL = the thread that connects them. CLOSER = one action for today.`},
+  myth:     {icon:"🚫", name:"Мит срещу факт",          how:`HOOK = why this myth is so convincing. ITEMS = 2-3 lines: myth || fact. LABEL = the principle behind the facts. CLOSER = what changes once you know it.`},
+  question: {icon:"❓", name:"Въпрос, който човърка",    how:`HOOK = one question that makes the reader stop and think. ITEMS = 3 lines that lead toward the answer: clue || what it reveals. LABEL = the answer, in one line. CLOSER = a follow-up question for the reader.`},
   balance:  {icon:"⚖️", name:"Балансът",                 how:`HOOK = a challenge to an extreme habit around this. ITEMS = 3-5 lines: the extreme people do || the balanced, sustainable version. LABEL = the principle in one line. CLOSER = a humanizing reminder, e.g. "Ти си човек, не машина."`},
 };
 async function genMentor(topicLabel, subtopicName, levelHint){
@@ -1107,9 +1113,10 @@ For EACH format, in the order given, output:
     const items = (f.ITEMS||"").split("\n").map(l=>l.split("||").map(x=>x.trim().replace(/^(?:[-•*]\s+|\d+[.)]\s+)/,""))).filter(r=>r[0]);
     return {fmt, title:(f.TITLE||"").trim(), hook:(f.HOOK||"").trim(), label:(f.LABEL||"").trim(), items, closer:(f.CLOSER||"").trim()};
   }).filter(Boolean);
-  // two smaller calls in parallel (one long answer would hit the proxy's time limit)
-  const [a,b] = await Promise.all([ask(keys.slice(0,4)), ask(keys.slice(4))]);
-  const out = [...parse(a), ...parse(b)];
+  // small calls in parallel (one long answer would hit the proxy's time limit)
+  const chunks = [keys.slice(0,5), keys.slice(5,9), keys.slice(9)].filter(c=>c.length);
+  const res = await Promise.all(chunks.map(c=>ask(c).catch(()=>"")));
+  const out = res.flatMap(parse);
   const seen = new Set(); const lessons = keys.map(k=>out.find(x=>x.fmt===k && !seen.has(k) && seen.add(k))).filter(Boolean);
   if(!lessons.length) throw new Error("менторът не успя да подготви уроците");
   return lessons;
@@ -1126,84 +1133,72 @@ const THREADS_PALETTES = {
   paper:  {bg:"#f4efe6", glow:"#d9c7a7", acc:"#d7263d", ink:"#141414", soft:"#4a4237", light:true},
 };
 const THREADS_FORMATS = {contrarian:"Обратно на очакваното", number:"Изненадващо число", story:"Мини история", list:"3 неочевидни неща", myth:"Мит срещу факт", question:"Въпрос, който човърка"};
-// the "native" post: shaped like the section it came from, with an image template that shows that shape
-const THREADS_NATIVE = {
-  isTimeline:{tpl:"timeline", how:`a TIMELINE post: the story as 3-4 dated steps, each line "year/period — what happened", ending with what it means today`,
-    fields:`###TL### 3-4 lines, each: year or period || what happened (max 7 words)`},
-  isCompare:{tpl:"compare", how:`a COMPARISON post: X vs Y — 3 short contrast lines "aspect: X … / Y …", then the surprising conclusion`,
-    fields:`###CMP_A### name of side A, max 3 words ###CMP_B### name of side B, max 3 words ###ROWS### 3 lines, each: aspect || A in max 4 words || B in max 4 words`},
-  isGlossary:{tpl:"glossary", how:`a DICTIONARY-ENTRY post: the key term like a dictionary entry (word, what kind of word, plain definition), then why it matters in one example`,
-    fields:`###TERM### the term ###KIND### what kind of word/term, e.g. същ. · термин от физиката ###DEF### a plain definition, max 18 words`},
+// the post takes the STYLE of what it is made from — no style picker:
+//  a Mentor lesson → that lesson's format · a Timeline / Сравнения / Речник → that shape · any other section → its spirit
+//  a plain quote → the AI picks the one format that fits best
+const THREADS_STYLE = {
+  // Mentor lesson formats: how the post reads + which image template carries it
+  stopstart:{how:`"Спри [old]. Започни [better]." then 3-5 concrete moves`, tpl:"list"},
+  quickfix: {how:`an oddly precise time + a clear outcome, then 2-3 instant steps`, tpl:"stat"},
+  reality:  {how:`a reality check built on 1-2 reliable numbers (or plain proportions), one takeaway`, tpl:"stat"},
+  reverse:  {how:`a paradox ("колкото повече X, толкова по-малко Y") and what follows from it`, tpl:"quote"},
+  routine:  {how:`a focused routine with a time frame: 3-4 timed steps and a consistency challenge`, tpl:"timeline"},
+  compound: {how:`"Какво става, ако…" — small repeated action, 3-4 milestones over time`, tpl:"timeline"},
+  balance:  {how:`extreme vs balanced: 2-3 pairs, then a humanizing line`, tpl:"compare"},
+  contrarian:{how:`flip a belief most people hold, explain the mechanism`, tpl:"quote"},
+  number:   {how:`one surprising, reliable number and what it means`, tpl:"stat"},
+  story:    {how:`a very short story in 3-4 beats with a lesson`, tpl:"quote"},
+  list:     {how:`3 non-obvious things, each with why it matters`, tpl:"list"},
+  myth:     {how:`a convincing myth, then the fact`, tpl:"myth"},
+  question: {how:`one question that makes people stop, then clues toward the answer`, tpl:"question"},
+  // section shapes
+  isTimeline:{how:`a TIMELINE: 3-4 dated steps "year — what happened", ending with what it means today`, tpl:"timeline"},
+  isCompare: {how:`a COMPARISON: X vs Y in 3 short contrast lines, then the surprising conclusion`, tpl:"compare"},
+  isGlossary:{how:`a DICTIONARY ENTRY: the word, what kind of word, a plain definition, then one example of why it matters`, tpl:"glossary"},
 };
-async function genThreadsPost(topicLabel, subtopicName, levelHint, sourceKind){
-  const native = sourceKind && sourceKind!=="isQuotes" && PODCAST_SECTIONS[sourceKind] ? (THREADS_NATIVE[sourceKind] || {tpl:"section", how:`a post shaped like the "${PODCAST_SECTIONS[sourceKind][0]}" section it comes from (${PODCAST_SECTIONS[sourceKind][1].slice(0,140)})`, fields:""}) : null;
+const TPL_FIELDS = {
+  stat:"BIG (a number or tiny phrase, max 6 chars) + HEADLINE + SUB", quote:"HEADLINE (the punchy line) + SUB", list:"HEADLINE + POINTS (3 short lines separated by ||)",
+  myth:"MYTH + FACT", question:"HEADLINE (the question)", timeline:"HEADLINE + TL (3-4 lines, each: time || what, max 7 words)",
+  compare:"HEADLINE + CMP_A + CMP_B (side names, max 3 words) + ROWS (3 lines, each: aspect || A max 4 words || B max 4 words)",
+  glossary:"TERM + KIND + DEF (max 18 words) + HEADLINE", section:"HEADLINE + SUB",
+};
+async function genThreadsPost(topicLabel, subtopicName, levelHint, sourceKind, mentorFmt){
+  const fromMentor = mentorFmt && MENTOR_FORMATS[mentorFmt] && THREADS_STYLE[mentorFmt];
+  const fromSection = !fromMentor && sourceKind && sourceKind!=="isQuotes" && PODCAST_SECTIONS[sourceKind];
+  let style, tpl, styleLabel;
+  if(fromMentor){ style = THREADS_STYLE[mentorFmt].how; tpl = THREADS_STYLE[mentorFmt].tpl; styleLabel = `${MENTOR_FORMATS[mentorFmt].icon} ${MENTOR_FORMATS[mentorFmt].name}`; }
+  else if(fromSection){ const st = THREADS_STYLE[sourceKind]; style = st ? st.how : `shaped like the "${PODCAST_SECTIONS[sourceKind][0]}" section it comes from (${PODCAST_SECTIONS[sourceKind][1].slice(0,140)})`; tpl = st ? st.tpl : "section"; styleLabel = `${DESKTOP_ICONS[sourceKind]||"📌"} ${PODCAST_SECTIONS[sourceKind][0]}`; }
   const raw = await callClaudeRaw(`You are a top Threads creator known for posts people SAVE and SHARE. Material: "${subtopicName}" (broader context: "${topicLabel}").
-Find the single most SURPRISING, CONCRETE and USEFUL insight in this material — something most people get wrong or never noticed. Then write 3 posts about it, each in a DIFFERENT format from: contrarian, number, story, list, myth, question.
-Rules for every post:
-- Line 1 = the hook, max 12 words: specific and a little provocative (a number, a contradiction, a named thing). NEVER generic openers like "Знаете ли", "В днешния свят", "Важно е да".
-- Then deliver real VALUE: concrete details, a mechanism, an example, a takeaway the reader can use or repeat to a friend. No vague statements, no motivational fluff.
+${style ? `Write ONE post in this exact style (it comes from that kind of content): ${style}.` : `Pick the ONE format that fits this material best — contrarian | number | story | list | myth | question — and write ONE post in it.`}
+Rules:
+- Line 1 = the hook, max 12 words: specific and a little provocative. NEVER generic openers like "Знаете ли", "В днешния свят", "Важно е да".
+- Deliver real VALUE: concrete details, a mechanism, an example, a takeaway the reader can use or repeat to a friend. No vague statements, no fluff.
 - Short lines, one idea per line, blank lines between blocks. Max 1 emoji. No hashtags.
 - End with a question that invites a real answer (not "какво мислите?").
 - 280-480 characters. Only facts you are sure of.
-Then rate each post 1-10 for "would stop my scroll AND teach me something" — be harsh, order best first.
-For each post also design its image card (4:5): pick a template that fits the format:
-  stat (BIG = a number or tiny phrase, max 6 chars, e.g. 3×, 70%, 1 сек) | quote (a short punchy line) | myth (MYTH + FACT) | list (3 points, each max 6 words) | question (a big question)
-  HEADLINE max 9 words; wrap the 1-2 most important words in *stars* to highlight them.
-Write EVERYTHING — posts, WHY, image texts, metadata — in the SAME language as the material (Cyrillic = BULGARIAN, never Russian). Never use the " character.
-Output EXACTLY, three times (### blocks for post 1, then 2, then 3):
-###FORMAT### one of the formats
-###SCORE### 1-10
-###WHY### why it works, 6-12 words
-###POST### the post with real line breaks
-###TEMPLATE### stat | quote | myth | list | question
-###BIG### for stat: the number/tiny phrase, else -
-###HEADLINE### text on the image with *highlight*
-###SUB### a line under it, 6-14 words, or -
-###POINTS### for list: 3 short lines separated by ||, else -
-###MYTH### for myth: the myth, max 10 words, else -
-###FACT### for myth: the fact, max 12 words, else -
-###EMOJI### one emoji
-###PALETTE### ember | ocean | forest | berry | violet | sun | paper
-###ALT### alt text, 1 sentence
-###NEXT###
-${native ? `Then a FOURTH post, format native: ${native.how}. Same rules (hook, value, question at the end, 280-480 characters). Its image uses template ${native.tpl}:
-###FORMAT### native ###SCORE### 1-10 ###WHY### why it works, 6-12 words ###POST### the post ###HEADLINE### a short title for the image with *highlight* ${native.fields} ###EMOJI### one emoji ###PALETTE### ember | ocean | forest | berry | violet | sun | paper ###ALT### alt text
-###NEXT###
-` : ""}After the ${native?"fourth":"third"} post, once:
-###TITLE### headline for this set, 4-8 words
-###TOPIC### one Threads topic tag, 1-3 words, no #
-###AUDIENCE### who it is for
-###TIME### best time to post (weekday + hour range)
-###KEYWORDS### 4-6 keywords, comma separated
-###END###`, native ? 3000 : 2400, 0, 3400);
-  const parts = (raw||"").split("###NEXT###");
-  const tail = parts.length>1 ? parts[parts.length-1] : raw;
-  const c = t=>(t||"").trim(), dash = t=>{ const v=c(t); return v==="-"||v==="—" ? "" : v; };
-  const variants = parts.slice(0, Math.max(1, parts.length-1)).slice(0,4).map(p=>{
-    if(/###FORMAT###\s*native/i.test(p) && native){
-      const nf = native.tpl==="timeline" ? ["TL"] : native.tpl==="compare" ? ["CMP_A","CMP_B","ROWS"] : native.tpl==="glossary" ? ["TERM","KIND","DEF"] : [];
-      const f = extractSequentialFields(p, ["FORMAT","SCORE","WHY","POST","HEADLINE",...nf,"EMOJI","PALETTE","ALT"]);
-      let post = c(f.POST).replace(/\n{3,}/g,"\n\n"); if(post.length>500) post = post.slice(0,497).replace(/\s\S*$/,"")+"…";
-      const rows = t=>c(t).split("\n").map(l=>l.split("||").map(x=>x.trim().replace(/^[-•]\s*/,""))).filter(r=>r.length>=2&&r[0]);
-      const pal = c(f.PALETTE).toLowerCase().replace(/[^a-z]/g,"");
-      return {format:"native", nativeKind:sourceKind, score:+(c(f.SCORE).match(/\d+/)||[0])[0], why:c(f.WHY), post, alt:c(f.ALT),
-        card:{template:native.tpl, headline:dash(f.HEADLINE), emoji:c(f.EMOJI).slice(0,4)||"✨", palette: THREADS_PALETTES[pal] ? pal : (native.tpl==="glossary"?"paper":"ocean"),
-          tl:rows(f.TL).slice(0,4), a:dash(f.CMP_A), b:dash(f.CMP_B), rows:rows(f.ROWS).slice(0,3), term:dash(f.TERM), kind:dash(f.KIND), def:dash(f.DEF),
-          section:PODCAST_SECTIONS[sourceKind][0], sectionIcon:DESKTOP_ICONS[sourceKind]||"📌"}};
-    }
-    const f = extractSequentialFields(p, ["FORMAT","SCORE","WHY","POST","TEMPLATE","BIG","HEADLINE","SUB","POINTS","MYTH","FACT","EMOJI","PALETTE","ALT"]);
-    let post = c(f.POST).replace(/\n{3,}/g,"\n\n"); if(post.length>500) post = post.slice(0,497).replace(/\s\S*$/,"")+"…";
-    const tpl = (c(f.TEMPLATE).toLowerCase().match(/stat|quote|myth|list|question/)||["quote"])[0];
-    const pal = c(f.PALETTE).toLowerCase().replace(/[^a-z]/g,"");
-    return {format:(c(f.FORMAT).toLowerCase().match(/contrarian|number|story|list|myth|question/)||[""])[0], score:+(c(f.SCORE).match(/\d+/)||[0])[0], why:c(f.WHY), post,
-      card:{template:tpl, big:dash(f.BIG).slice(0,8), headline:dash(f.HEADLINE), sub:dash(f.SUB), points:dash(f.POINTS).split("||").map(x=>x.trim()).filter(Boolean).slice(0,3),
-        myth:dash(f.MYTH), fact:dash(f.FACT), emoji:c(f.EMOJI).slice(0,4)||"✨", palette: THREADS_PALETTES[pal] ? pal : "ember"}, alt:c(f.ALT)};
-  }).filter(v=>v.post).sort((a,b)=>(b.score||0)-(a.score||0));
-  // the native one always sits right after the best, so it is easy to find
-  const ni = variants.findIndex(v=>v.format==="native"); if(ni>1){ const [nv]=variants.splice(ni,1); variants.splice(1,0,nv); }
-  if(!variants.length) throw new Error("не успях да напиша поста");
-  const m = extractSequentialFields(tail, ["TITLE","TOPIC","AUDIENCE","TIME","KEYWORDS"]);
-  return {title:c(m.TITLE), topic:c(m.TOPIC).replace(/^#/,""), meta:{audience:c(m.AUDIENCE), time:c(m.TIME), keywords:c(m.KEYWORDS)}, variants};
+The image card (4:5) uses template ${tpl || "the one that fits the format: stat | quote | myth | list | question"}. Fill ${tpl ? TPL_FIELDS[tpl] : "the fields that template needs"}; write - in every field that does not apply. In HEADLINE wrap the 1-2 key words in *stars*.
+Write EVERYTHING in the SAME language as the material (Cyrillic = BULGARIAN, never Russian). Never use the " character.
+Output EXACTLY, every field in this order:
+###FORMAT### ${style ? "-" : "contrarian | number | story | list | myth | question"} ###WHY### why it works, 6-12 words ###POST### the post with real line breaks
+###TEMPLATE### ${tpl || "stat | quote | myth | list | question"} ###BIG### ###HEADLINE### ###SUB### ###POINTS### ###MYTH### ###FACT### ###TL### ###CMP_A### ###CMP_B### ###ROWS### ###TERM### ###KIND### ###DEF###
+###EMOJI### one emoji ###PALETTE### ember | ocean | forest | berry | violet | sun | paper ###ALT### alt text, 1 sentence
+###TITLE### headline for this post, 4-8 words ###TOPIC### one Threads topic tag, 1-3 words, no # ###AUDIENCE### who it is for ###TIME### best time to post (weekday + hour range) ###KEYWORDS### 4-6 keywords, comma separated
+###END###`, 1500, 0, 2200);
+  const f = extractSequentialFields(raw, ["FORMAT","WHY","POST","TEMPLATE","BIG","HEADLINE","SUB","POINTS","MYTH","FACT","TL","CMP_A","CMP_B","ROWS","TERM","KIND","DEF","EMOJI","PALETTE","ALT","TITLE","TOPIC","AUDIENCE","TIME","KEYWORDS"]);
+  const c = t=>(t||"").trim(), dash = t=>{ const v=c(t); return /^[-—–]$/.test(v) ? "" : v; };
+  let post = c(f.POST).replace(/\n{3,}/g,"\n\n"); if(post.length>500) post = post.slice(0,497).replace(/\s\S*$/,"")+"…";
+  if(!post) throw new Error("не успях да напиша поста");
+  const fmt = (c(f.FORMAT).toLowerCase().match(/contrarian|number|story|list|myth|question/)||[""])[0];
+  const T = tpl || (c(f.TEMPLATE).toLowerCase().match(/stat|quote|myth|list|question/)||["quote"])[0];
+  const rows = t=>c(t).split("\n").map(l=>l.split("||").map(x=>x.trim().replace(/^(?:[-•*]\s+|\d+[.)]\s+)/,""))).filter(r=>r.length>=2&&r[0]);
+  const pal = c(f.PALETTE).toLowerCase().replace(/[^a-z]/g,"");
+  const v = {format: fromMentor ? mentorFmt : fromSection ? "native" : fmt, nativeKind: fromSection ? sourceKind : null,
+    styleLabel: styleLabel || (THREADS_FORMATS[fmt] ? `✨ ${THREADS_FORMATS[fmt]}` : ""), why:c(f.WHY), post, alt:c(f.ALT),
+    card:{template:T, big:dash(f.BIG).slice(0,8), headline:dash(f.HEADLINE), sub:dash(f.SUB), points:dash(f.POINTS).split("||").map(x=>x.trim()).filter(Boolean).slice(0,3),
+      myth:dash(f.MYTH), fact:dash(f.FACT), tl:rows(f.TL).slice(0,4), a:dash(f.CMP_A), b:dash(f.CMP_B), rows:rows(f.ROWS).slice(0,3), term:dash(f.TERM), kind:dash(f.KIND), def:dash(f.DEF),
+      emoji:c(f.EMOJI).slice(0,4)||"✨", palette: THREADS_PALETTES[pal] ? pal : "ember",
+      section: fromSection ? PODCAST_SECTIONS[sourceKind][0] : fromMentor ? MENTOR_FORMATS[mentorFmt].name : "", sectionIcon: fromSection ? (DESKTOP_ICONS[sourceKind]||"📌") : fromMentor ? MENTOR_FORMATS[mentorFmt].icon : ""}};
+  return {title:c(f.TITLE), topic:c(f.TOPIC).replace(/^#/,""), meta:{audience:c(f.AUDIENCE), time:c(f.TIME), keywords:c(f.KEYWORDS)}, variants:[v]};
 }
 async function genPoetry(topicLabel, subtopicName, levelHint) {
   const levelPart = levelHint ? ` Match the depth/register the learner chose: "${levelHint.label}" (${levelHint.hint}).` : "";
@@ -4642,7 +4637,9 @@ function Aperture() {
         // 🧵 the section the item sits in (Timeline, Сравнения, Речник…): the post gets a variant in that section's own style
         const sourceKind = key!=="isThreads" ? null : ((interestOpen && interestOpen.key!=="isCustomApp") ? interestOpen.key
           : (subsubIdx!=null ? podcastSectionKey(getDisplayList(sub)?.[subsubIdx]) : null));
-        const gen = ()=>genSectionContent({id:nid, item:{name:PODCAST_SECTIONS[key][0], [key]:true, avoidTerms, ...(sourceKind?{sourceKind}:{}), ...(key==="isGames" && extra?.gameType ? {gameType:extra.gameType} : {})}, subItem:{...sub, name:subject}, subLevel:L, subLevelMeta:lvMeta(L),
+        // from a Mentor lesson: the post takes that lesson's format
+        const mentorFmt = sourceKind==="isMentor" ? ((nodeData?.mentorLessons||[]).find(l=>mentorLessonText(l)===quote || quote.startsWith(`${MENTOR_FORMATS[l.fmt]?.name}: ${l.title}`))?.fmt || null) : null;
+        const gen = ()=>genSectionContent({id:nid, item:{name:PODCAST_SECTIONS[key][0], [key]:true, avoidTerms, ...(sourceKind?{sourceKind}:{}), ...(mentorFmt?{mentorFmt}:{}), ...(key==="isGames" && extra?.gameType ? {gameType:extra.gameType} : {})}, subItem:{...sub, name:subject}, subLevel:L, subLevelMeta:lvMeta(L),
           topicPrompt:currentTopic.prompt||currentTopic.name, subsubList:[], curHierarchy:hierarchy});
         await gen();
         if(!nodeHasContent(await loadJSON(`node:${nid}`, null))){ await gen(); }
@@ -5367,7 +5364,7 @@ function Aperture() {
       }
     } else if(isThreadsItem(item)){
       if(!existing?.threadsPost){
-        const t = await genThreadsPost(topicPrompt, subItem.name, subLevelMeta, item.sourceKind);
+        const t = await genThreadsPost(topicPrompt, subItem.name, subLevelMeta, item.sourceKind, item.mentorFmt);
         await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), threadsPost:t.variants[0].post, threadsVariants:t.variants, threadsTitle:t.title, threadsTopic:t.topic, threadsMeta:t.meta, threadsLevel:subLevel});
       }
     } else if(isPoetryItem(item)){
@@ -5677,7 +5674,7 @@ function Aperture() {
               isTimeline={isTimelineItem(curNodeItem)}
               isButterfly={isButterflyItem(curNodeItem)}
               isExperiments={isExperimentsItem(curNodeItem)}
-              isPoetry={isPoetryItem(curNodeItem)} isThreads={isThreadsItem(curNodeItem)} isMentor={isMentorItem(curNodeItem)}
+              isPoetry={isPoetryItem(curNodeItem)} isThreads={isThreadsItem(curNodeItem)} isMentor={isMentorItem(curNodeItem)} itemSrcId={interestOpen?.id||null}
               isReminders={isRemindersItem(curNodeItem)}
               isInteresting={isInterestingItem(curNodeItem)} isCustomApp={!!curNodeItem?.isCustomApp || isMyAppItem(curNodeItem)} onRunApp={guestPlanId?null:runAppOn} appRunBusy={appRunBusy} onAppState={guestPlanId?null:saveAppState} onRepairApp={guestPlanId?null:repairFreeApp} repairingApp={repairingApp}
               onSaveMine={guestPlanId?null:saveMyApp} onRemoveMine={guestPlanId?null:removeMyApp} savingMine={savingMine} myApps={myApps} interesting={hierarchy[subtopicIdx].interesting||[]}
@@ -6541,7 +6538,7 @@ function SubsubList({topic,subtopic,onBack,onPick,onChangeLevel,currentLevel,onG
   </div>;
 }
 
-function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception,isGlossary,isExamples,isResources,isShopping,isEncyclopedia,isBefore,isCompare,isTimeline,isButterfly,isExperiments,isInterview,isInvestment,isPrediction,isQuotes,isBooks,isBible,isActionPlan,isSocratic,isTest,isSimulation,isGames,isAppIdeas,isConfession,isHumor,isCurious,onBack,tab,setTab,nodeData,loadingLevels,loadingBlend,error,onRetryLevels,onRetryPreface,onOpenPrefaceEntry,onRetryNext,onOpenNextEntry,onRetryInception,onOpenInceptionEntry,onRetryGlossary,onRetryEssay,onRetryExamples,onRetryResources,onRetryShopping,onRetryEncyclopedia,onRetryBefore,onRetryCompare,onRetryTimeline,onRetryButterfly,onRetryExperiments,onRetryInterview,onInterviewAnswerChange,onRetryQuotes,onRetryBooks,onRetryBible,onRetryActionPlan,onRetrySocratic,onRetryTest,onRetrySimulation,onSelectCrossword,onSelectCryptic,onSelectOpposites,onSelectConnections,onSelectMillionaire,onBackToGamesMenu,onCrosswordInputChange,onCrypticInputChange,onOppositesInputChange,onConnectionsStateChange,onMillionaireStateChange,onRetryConfession,onRetryAppIdeas,onRetryHumor,onRetryCurious,onAsk,curiosityQuestions,onTuneAbstraction,onTuneBlend,onTunePreface,onTuneNext,onTuneInception,onTuneGlossary,onTuneEssay,onTuneExamples,onTuneResources,onTuneShopping,onTuneEncyclopedia,onTuneBefore,onTuneCompare,onTuneTimeline,onTuneButterfly,onTuneExperiments,onTuneInterview,onRetryInvestment,onTuneInvestment,onRetryPrediction,onTunePrediction,onPredict,onTuneQuotes,onTuneBooks,onTuneBible,onTuneActionPlan,onTuneSocratic,onTuneTest,onTuneSimulation,onTuneGames,onTuneAppIdeas,onTuneConfession,onTuneHumor,onUnitConfused,onUnitUnconfused,prefs,topLevel,canBlend,onGenerateBlend,isPoetry,isThreads,isMentor,isReminders,reminders,onRemind,remindBusy,onDeleteReminder,onRetryPoetry,onTunePoetry,isInteresting,isCustomApp,onRunApp,appRunBusy,onAppState,onRepairApp,repairingApp,onSaveMine,onRemoveMine,savingMine,myApps,interesting,onOpenInterest,onDeleteInterest,onExploreQuote,interestBusy,interestErr,onSuggestQuotes,suggestBusy,isNotes,notesSub,noteTools,onDeleteNote,onDeleteLater,pendingJobs,onSource,highlightSrc,onOpenNotes}){
+function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception,isGlossary,isExamples,isResources,isShopping,isEncyclopedia,isBefore,isCompare,isTimeline,isButterfly,isExperiments,isInterview,isInvestment,isPrediction,isQuotes,isBooks,isBible,isActionPlan,isSocratic,isTest,isSimulation,isGames,isAppIdeas,isConfession,isHumor,isCurious,onBack,tab,setTab,nodeData,loadingLevels,loadingBlend,error,onRetryLevels,onRetryPreface,onOpenPrefaceEntry,onRetryNext,onOpenNextEntry,onRetryInception,onOpenInceptionEntry,onRetryGlossary,onRetryEssay,onRetryExamples,onRetryResources,onRetryShopping,onRetryEncyclopedia,onRetryBefore,onRetryCompare,onRetryTimeline,onRetryButterfly,onRetryExperiments,onRetryInterview,onInterviewAnswerChange,onRetryQuotes,onRetryBooks,onRetryBible,onRetryActionPlan,onRetrySocratic,onRetryTest,onRetrySimulation,onSelectCrossword,onSelectCryptic,onSelectOpposites,onSelectConnections,onSelectMillionaire,onBackToGamesMenu,onCrosswordInputChange,onCrypticInputChange,onOppositesInputChange,onConnectionsStateChange,onMillionaireStateChange,onRetryConfession,onRetryAppIdeas,onRetryHumor,onRetryCurious,onAsk,curiosityQuestions,onTuneAbstraction,onTuneBlend,onTunePreface,onTuneNext,onTuneInception,onTuneGlossary,onTuneEssay,onTuneExamples,onTuneResources,onTuneShopping,onTuneEncyclopedia,onTuneBefore,onTuneCompare,onTuneTimeline,onTuneButterfly,onTuneExperiments,onTuneInterview,onRetryInvestment,onTuneInvestment,onRetryPrediction,onTunePrediction,onPredict,onTuneQuotes,onTuneBooks,onTuneBible,onTuneActionPlan,onTuneSocratic,onTuneTest,onTuneSimulation,onTuneGames,onTuneAppIdeas,onTuneConfession,onTuneHumor,onUnitConfused,onUnitUnconfused,prefs,topLevel,canBlend,onGenerateBlend,isPoetry,isThreads,isMentor,itemSrcId,isReminders,reminders,onRemind,remindBusy,onDeleteReminder,onRetryPoetry,onTunePoetry,isInteresting,isCustomApp,onRunApp,appRunBusy,onAppState,onRepairApp,repairingApp,onSaveMine,onRemoveMine,savingMine,myApps,interesting,onOpenInterest,onDeleteInterest,onExploreQuote,interestBusy,interestErr,onSuggestQuotes,suggestBusy,isNotes,notesSub,noteTools,onDeleteNote,onDeleteLater,pendingJobs,onSource,highlightSrc,onOpenNotes}){
   const unitConfused=!!nodeData?.unitConfused;
 
   if(isPreface){
@@ -6807,7 +6804,7 @@ function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception
     return <div className="space-y-5">
       {head("text-amber-300")}
       {error&&<ErrorNote message={error}/>}
-      <MentorPanel loading={loadingLevels} data={nodeData}/>
+      <MentorPanel loading={loadingLevels} data={nodeData} tools={noteTools} srcId={itemSrcId}/>
     </div>;
   }
   if(isThreads){
@@ -7813,11 +7810,13 @@ function RemindersPanel({reminders,onDelete}){
   </div>;
 }
 // the image card: a designed poster, drawn on a canvas (1080×1350) — glow, grain, giant faded glyph, highlighted words
-function MentorPanel({loading,data}){
+const MENTOR_LAYOUT = {contrarian:"stopstart", number:"reality", story:"routine", list:"quickfix", myth:"balance", question:"stopstart"};
+function mentorLessonText(l){ const F=MENTOR_FORMATS[l.fmt]||{}; return [`${F.name||""}: ${l.title||""}`, l.hook, l.label, ...(l.items||[]).map(r=>r.filter(Boolean).join(" — ")), l.closer].filter(Boolean).join("\n"); }
+function MentorPanel({loading,data,tools,srcId}){
   const [open,setOpen] = useState(0);
   if(loading) return <Spinner label="менторът подготвя уроците…"/>;
   const L = data?.mentorLessons||[]; if(!L.length) return null;
-  const row = (a,b,i,kind)=>{
+  const row = (a,b,i,kind0)=>{ const kind = MENTOR_LAYOUT[kind0] || kind0;
     if(kind==="stopstart" || kind==="reverse") return <li key={i} className="flex gap-3"><span className="font-display font-bold text-amber-300 shrink-0">{i+1}.</span><span><b className="text-stone-100">{a}</b>{b?<span className="text-stone-400"> — {b}</span>:null}</span></li>;
     if(kind==="quickfix") return <li key={i} className="flex gap-3 items-start"><span className="w-7 h-7 rounded-full bg-amber-500 text-stone-950 font-bold flex items-center justify-center shrink-0">{i+1}</span><span><b className="text-stone-100">{a}</b>{b?<span className="block text-stone-400 text-sm">{b}</span>:null}</span></li>;
     if(kind==="reality") return <li key={i} className="flex gap-4 items-baseline"><span className="font-display text-3xl font-bold text-sky-300 shrink-0 min-w-[4.5rem]">{a}</span><span className="text-stone-200">{b}</span></li>;
@@ -7833,9 +7832,10 @@ function MentorPanel({loading,data}){
         <div className="font-mono-cal text-[10px] uppercase tracking-wide text-amber-400">{F.icon} {F.name}</div>
         {l.title && <h3 className="font-display text-xl font-bold text-stone-100 leading-snug">{l.title}</h3>}
         {l.hook && <p className="font-read text-lg text-stone-100 leading-relaxed">{l.hook}</p>}
-        {l.label && <div className={`inline-block font-mono-cal text-xs px-3 py-1.5 rounded-lg ${l.fmt==="reverse"||l.fmt==="balance"||l.fmt==="compound"?"bg-amber-500/15 text-amber-200 border border-amber-700":"bg-stone-800 text-stone-200 border border-stone-700"}`}>{l.label}</div>}
-        {l.items?.length>0 && <ul data-no-tools className={`font-read ${l.fmt==="routine"||l.fmt==="compound"?"":"space-y-3"}`}>{l.items.map(([a,b],j)=>row(a,b,j,l.fmt))}</ul>}
+        {l.label && <div className={`inline-block font-mono-cal text-xs px-3 py-1.5 rounded-lg ${["reverse","balance","compound","contrarian","story","list","myth","question"].includes(l.fmt)?"bg-amber-500/15 text-amber-200 border border-amber-700":"bg-stone-800 text-stone-200 border border-stone-700"}`}>{l.label}</div>}
+        {l.items?.length>0 && <ul data-no-tools className={`font-read ${["routine","compound","story"].includes(l.fmt)?"":"space-y-3"}`}>{l.items.map(([a,b],j)=>row(a,b,j,l.fmt))}</ul>}
         {l.closer && <p className="font-read italic text-amber-100/90 border-t border-stone-800 pt-3">{l.closer}</p>}
+        {tools && <div className="pt-1"><ItemTools key={l.fmt} text={mentorLessonText(l)} label={`Ментор · ${F.name}`} srcId={srcId} tools={tools}/></div>}
       </article>; })}
     <div className="flex justify-between font-mono-cal text-[11px] text-stone-500">
       <button disabled={open===0} onClick={()=>setOpen(o=>o-1)} className="disabled:opacity-30 hover:text-stone-300">← предишен</button>
@@ -7936,6 +7936,7 @@ function drawThreadsCard(canvas, card, topic){
     g.font=`900 260px ${SERIF}`; g.fillStyle=P.acc; g.fillText("“", X-16, 470);
     const hs=fit(card.headline,"700",SERIF,96,58,MW,6); y=drawLines(card.headline,`700 ${hs}px ${SERIF}`,hs,hs*1.15,X,520,MW,P.ink,6);
   }
+  if(card?.section && !["timeline","compare","glossary","section"].includes(T)) badge(card.section); // where it comes from (e.g. a Mentor format)
   if(card?.sub){ const ss=fit(card.sub,"400",SERIF,46,34,MW,3); drawLines(card.sub,`italic 400 ${ss}px ${SERIF}`,ss,ss*1.3,X,Math.min(y+70,H-290),MW,P.soft,3); }
   // footer: topic chip + "save" nudge
   g.fillStyle=P.light?"rgba(0,0,0,0.08)":"rgba(255,255,255,0.08)"; g.fillRect(X, H-170, MW, 2);
@@ -7959,7 +7960,7 @@ function ThreadsPanel({loading,data}){
     {data.threadsTitle && <div className="font-display text-lg font-bold text-stone-100">{data.threadsTitle}</div>}
     {variants.length>1 && <div className="flex flex-wrap gap-2">{variants.map((x,i)=>(
       <button key={i} onClick={()=>setPick(i)} className={`text-left px-3 py-2 rounded-lg border ${i===pick?"border-stone-200 bg-stone-800":"border-stone-700 hover:border-stone-500"}`}>
-        <div className="font-read text-sm text-stone-100">{i===0?"★ ":""}{x.format==="native" ? `${DESKTOP_ICONS[x.nativeKind]||"📌"} В стил „${PODCAST_SECTIONS[x.nativeKind]?.[0]||""}“` : (THREADS_FORMATS[x.format]||`Вариант ${i+1}`)}</div>
+        <div className="font-read text-sm text-stone-100">{i===0?"★ ":""}{x.styleLabel ? x.styleLabel : x.format==="native" ? `${DESKTOP_ICONS[x.nativeKind]||"📌"} В стил „${PODCAST_SECTIONS[x.nativeKind]?.[0]||""}“` : (THREADS_FORMATS[x.format]||`Вариант ${i+1}`)}</div>
         <div className="font-mono-cal text-[10px] text-stone-400">{x.score?`${x.score}/10 · `:""}{x.why||""}</div>
       </button>))}</div>}
     <div className="rounded-2xl border border-stone-700 bg-stone-900 p-4 space-y-3">
@@ -7977,7 +7978,7 @@ function ThreadsPanel({loading,data}){
     </div>
     <div className="rounded-lg border border-stone-800 p-3 space-y-1.5 font-read text-sm">
       <div className="font-mono-cal text-[10px] uppercase tracking-wide text-stone-500">Мета данни</div>
-      {[["Тема (topic tag)",data.threadsTopic],["Формат",v.format==="native" ? `в стил „${PODCAST_SECTIONS[v.nativeKind]?.[0]||""}“` : THREADS_FORMATS[v.format]],["Защо работи",v.why],["За кого",m.audience],["Кога да публикуваш",m.time],["Ключови думи",m.keywords],["Alt текст",v.alt]].filter(([,x])=>x).map(([k,x])=>
+      {[["Тема (topic tag)",data.threadsTopic],["Стил",v.styleLabel || (v.format==="native" ? `в стил „${PODCAST_SECTIONS[v.nativeKind]?.[0]||""}“` : THREADS_FORMATS[v.format])],["Защо работи",v.why],["За кого",m.audience],["Кога да публикуваш",m.time],["Ключови думи",m.keywords],["Alt текст",v.alt]].filter(([,x])=>x).map(([k,x])=>
         <div key={k} className="flex gap-2"><span className="text-stone-500 w-36 shrink-0">{k}</span><span className="text-stone-200">{x}</span></div>)}
       {v.alt && <button onClick={()=>copy(v.alt,"alt")} className="font-mono-cal text-[10px] uppercase tracking-wide text-stone-400 hover:text-stone-200">{copied==="alt"?"✓ копирано":"📋 копирай alt текста"}</button>}
     </div>
