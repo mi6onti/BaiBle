@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-29 · 13:20";
+const APP_VERSION = "2026-12-30 · 00:40";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -1082,6 +1082,38 @@ Output as blocks separated by a blank line, each block exactly 3 lines: quote te
 
 // Poetry: a poem tied to the topic — a REAL one only when it is public domain and the exact text is known,
 // otherwise an original poem written for the topic (clearly labelled as such).
+// 🧭 Ментор: a mentor turns the item into practical lessons, in 7 proven teaching formats
+const MENTOR_FORMATS = {
+  stopstart:{icon:"🔁", name:"Спри / Започни",          how:`HOOK = "Спри [old approach]. Започни [better one]." — both specific. LABEL = how long it takes to read, e.g. "2-минутен урок". ITEMS = 3-5 lines: a concrete move || one line how to do it.`},
+  quickfix: {icon:"⚡", name:"Бърз ремонт",             how:`LABEL = an oddly precise time, e.g. "47 секунди". HOOK = the precise time + a clear outcome. ITEMS = 2-3 instant, low-effort steps: step || what it gives you. CLOSER inspires confidence, e.g. "Без да мислиш много."`},
+  reality:  {icon:"📊", name:"Проверка на реалността",  how:`HOOK = a reality check. ITEMS = 2-3 lines: a number or proportion || what it means — ONLY well-established facts you are sure of; if there are none, use a plain-language proportion (e.g. "повечето хора") instead of inventing a number. LABEL = the single core takeaway. CLOSER = a truth that sticks emotionally.`},
+  reverse:  {icon:"🔄", name:"Обратният ефект",          how:`HOOK = a surprising, counterintuitive truth about this. LABEL = the paradox as a principle, e.g. "Колкото повече X, толкова по-малко Y". ITEMS = 3-5 practical ideas that follow from it: idea || one line why.`},
+  routine:  {icon:"⏱️", name:"Рутина за дълбока работа", how:`HOOK = a bold, specific outcome promise. LABEL = the time frame, e.g. "25 минути на ден, 30 дни". ITEMS = 3-5 steps of a focused routine: time or duration || what to do. CLOSER = a consistency challenge.`},
+  compound: {icon:"📈", name:"Силата на натрупването",   how:`HOOK = "Какво става, ако …" — a small repeated action. ITEMS = 3-5 milestones over time: point in time || the result by then (honest, not exaggerated). LABEL = effort vs result in one line, e.g. "10 минути на ден → умение за цял живот". CLOSER = a short motivating takeaway.`},
+  balance:  {icon:"⚖️", name:"Балансът",                 how:`HOOK = a challenge to an extreme habit around this. ITEMS = 3-5 lines: the extreme people do || the balanced, sustainable version. LABEL = the principle in one line. CLOSER = a humanizing reminder, e.g. "Ти си човек, не машина."`},
+};
+async function genMentor(topicLabel, subtopicName, levelHint){
+  const keys = Object.keys(MENTOR_FORMATS);
+  const ask = async ks => callClaudeRaw(`You are a warm, sharp MENTOR. The learner is studying "${subtopicName}" (broader context: "${topicLabel}"). Turn what this teaches into practical life lessons, one per format below — each about something the learner can actually change or do, grounded in this material, specific (no vague motivation).
+${ks.map(k=>`- ${k}: ${MENTOR_FORMATS[k].how}`).join("\n")}
+Write in the SAME language as the material (Cyrillic = BULGARIAN, never Russian). Short lines. Never use the " character. No invented statistics or quotes.
+For EACH format, in the order given, output:
+###FMT### the format key ###TITLE### a title for this lesson, 3-7 words ###HOOK### ###LABEL### ###ITEMS### lines, each: a || b ###CLOSER### ###NEXT###`, 1700, 0, 2300);
+  const parse = raw => (raw||"").split("###NEXT###").map(p=>{
+    const f = extractSequentialFields(p, ["FMT","TITLE","HOOK","LABEL","ITEMS","CLOSER"]);
+    const fmt = (f.FMT||"").trim().toLowerCase().replace(/[^a-z]/g,"");
+    if(!MENTOR_FORMATS[fmt]) return null;
+    // strip list markers only ("- ", "• ", "1. ", "2) ") — never the numbers that belong to the text (0–5 мин, 12 часа)
+    const items = (f.ITEMS||"").split("\n").map(l=>l.split("||").map(x=>x.trim().replace(/^(?:[-•*]\s+|\d+[.)]\s+)/,""))).filter(r=>r[0]);
+    return {fmt, title:(f.TITLE||"").trim(), hook:(f.HOOK||"").trim(), label:(f.LABEL||"").trim(), items, closer:(f.CLOSER||"").trim()};
+  }).filter(Boolean);
+  // two smaller calls in parallel (one long answer would hit the proxy's time limit)
+  const [a,b] = await Promise.all([ask(keys.slice(0,4)), ask(keys.slice(4))]);
+  const out = [...parse(a), ...parse(b)];
+  const seen = new Set(); const lessons = keys.map(k=>out.find(x=>x.fmt===k && !seen.has(k) && seen.add(k))).filter(Boolean);
+  if(!lessons.length) throw new Error("менторът не успя да подготви уроците");
+  return lessons;
+}
 // 🧵 Threads: 3 posts in 3 different proven formats (the learner picks), each with its own designed image card.
 // The text must deliver ONE concrete, surprising, usable insight — not a summary of the topic.
 const THREADS_PALETTES = {
@@ -2267,6 +2299,7 @@ function isCompareItem(item){ return typeof item==="object" && item!==null && !!
 function isTimelineItem(item){ return typeof item==="object" && item!==null && !!item.isTimeline; }
 function isButterflyItem(item){ return typeof item==="object" && item!==null && !!item.isButterfly; }
 function isPoetryItem(item){ return typeof item==="object" && item!==null && !!item.isPoetry; }
+function isMentorItem(item){ return typeof item==="object" && item!==null && !!item.isMentor; }
 function isThreadsItem(item){ return typeof item==="object" && item!==null && !!item.isThreads; }
 // Любопитно: its answers are treated like quotes (habits, explore options, follow-up questions)
 function answersAsQuotes(qs){ return (qs||[]).filter(q=>q.answered && q.answer).map(q=>({quote:q.answer, author:`Отговор на: ${q.q}`, role:"", qid:q.id})); }
@@ -5327,6 +5360,11 @@ function Aperture() {
         const {scenario,ripples} = await genButterflyEffect(topicPrompt, subItem.name, subLevelMeta);
         await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), butterflyScenario:scenario, butterflyRipples:ripples, butterflyLevel:subLevel, tunedButterfly:existing?.tunedButterfly||false});
       }
+    } else if(isMentorItem(item)){
+      if(!existing?.mentorLessons?.length){
+        const lessons = await genMentor(topicPrompt, subItem.name, subLevelMeta);
+        await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), mentorLessons:lessons, mentorLevel:subLevel});
+      }
     } else if(isThreadsItem(item)){
       if(!existing?.threadsPost){
         const t = await genThreadsPost(topicPrompt, subItem.name, subLevelMeta, item.sourceKind);
@@ -5639,7 +5677,7 @@ function Aperture() {
               isTimeline={isTimelineItem(curNodeItem)}
               isButterfly={isButterflyItem(curNodeItem)}
               isExperiments={isExperimentsItem(curNodeItem)}
-              isPoetry={isPoetryItem(curNodeItem)} isThreads={isThreadsItem(curNodeItem)}
+              isPoetry={isPoetryItem(curNodeItem)} isThreads={isThreadsItem(curNodeItem)} isMentor={isMentorItem(curNodeItem)}
               isReminders={isRemindersItem(curNodeItem)}
               isInteresting={isInterestingItem(curNodeItem)} isCustomApp={!!curNodeItem?.isCustomApp || isMyAppItem(curNodeItem)} onRunApp={guestPlanId?null:runAppOn} appRunBusy={appRunBusy} onAppState={guestPlanId?null:saveAppState} onRepairApp={guestPlanId?null:repairFreeApp} repairingApp={repairingApp}
               onSaveMine={guestPlanId?null:saveMyApp} onRemoveMine={guestPlanId?null:removeMyApp} savingMine={savingMine} myApps={myApps} interesting={hierarchy[subtopicIdx].interesting||[]}
@@ -5878,6 +5916,7 @@ const PODCAST_SECTIONS = {
   isConfession:["Признание на AI","Честен разказ от гледната точка на AI за това как „вижда“ темата и къде са границите на разбирането му."],
   isInterview:["Интервю","Водещият задава на госта лични въпроси за неговите виждания и опит по темата."],
   isHumor:["Хумор","Леки, остроумни моменти по темата: абсурдна аналогия, саркастично определение, шеговита рецензия."],
+  isMentor:["Ментор","Ментор превръща това в практически уроци в 7 формата: Спри/Започни, бърз ремонт, проверка на реалността, обратният ефект, рутина, натрупване и баланс."],
   isThreads:["Threads пост","Catchy пост за Threads за това — със заглавие, мета данни и изображение (карта 4:5), готов за публикуване."],
   isActionPlan:["Rework","Конкретен план за действие на етапи: какво да направи слушателят след епизода."],
   isExperiments:["Експерименти","Безопасни домашни експерименти, с които слушателят сам да провери идеята: хипотеза, материали, стъпки, очакван резултат."],
@@ -6136,7 +6175,7 @@ function sectionTitle(item){ return item?.catchy ? `${subName(item)} · ${item.c
 
 // ── Desktop режим ── every section is an "app"; inside an app you move through all the plan's topics,
 // and "Прочети още" takes the same section of the same topic one level deeper.
-const DESKTOP_ICONS = {isThreads:"🧵",isPreface:"📜",isGlossary:"📖",isOverview:"🔭",isInvestment:"💹",isPrediction:"🔮",isExamples:"🛠️",isResources:"🔗",isEncyclopedia:"📚",isBefore:"⏳",isTimeline:"🗓️",isButterfly:"🦋",isCompare:"⚖️",isQuotes:"💬",isPoetry:"🪶",isReminders:"🌱",isInteresting:"💡",isNotes:"📒",isCustomApp:"✨",isBooks:"📕",isBible:"✝️",isSocratic:"🏛️",isConfession:"🤖",isInterview:"🎙️",isHumor:"😄",isActionPlan:"🧭",isExperiments:"🧪",isSimulation:"🎛️",isGames:"🧩",isAppIdeas:"📱",isTest:"✅",isShopping:"🛒",isNext:"🔀",isInception:"🌀"};
+const DESKTOP_ICONS = {isMentor:"🧭",isThreads:"🧵",isPreface:"📜",isGlossary:"📖",isOverview:"🔭",isInvestment:"💹",isPrediction:"🔮",isExamples:"🛠️",isResources:"🔗",isEncyclopedia:"📚",isBefore:"⏳",isTimeline:"🗓️",isButterfly:"🦋",isCompare:"⚖️",isQuotes:"💬",isPoetry:"🪶",isReminders:"🌱",isInteresting:"💡",isNotes:"📒",isCustomApp:"✨",isBooks:"📕",isBible:"✝️",isSocratic:"🏛️",isConfession:"🤖",isInterview:"🎙️",isHumor:"😄",isActionPlan:"🧭",isExperiments:"🧪",isSimulation:"🎛️",isGames:"🧩",isAppIdeas:"📱",isTest:"✅",isShopping:"🛒",isNext:"🔀",isInception:"🌀"};
 // the regular (non-news) full section list, same items as the plan's own builder
 async function buildStandardSections(topicPrompt, sub, levelMeta){
   if(SOURCE_TEXT) return sourceSectionList();
@@ -6502,7 +6541,7 @@ function SubsubList({topic,subtopic,onBack,onPick,onChangeLevel,currentLevel,onG
   </div>;
 }
 
-function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception,isGlossary,isExamples,isResources,isShopping,isEncyclopedia,isBefore,isCompare,isTimeline,isButterfly,isExperiments,isInterview,isInvestment,isPrediction,isQuotes,isBooks,isBible,isActionPlan,isSocratic,isTest,isSimulation,isGames,isAppIdeas,isConfession,isHumor,isCurious,onBack,tab,setTab,nodeData,loadingLevels,loadingBlend,error,onRetryLevels,onRetryPreface,onOpenPrefaceEntry,onRetryNext,onOpenNextEntry,onRetryInception,onOpenInceptionEntry,onRetryGlossary,onRetryEssay,onRetryExamples,onRetryResources,onRetryShopping,onRetryEncyclopedia,onRetryBefore,onRetryCompare,onRetryTimeline,onRetryButterfly,onRetryExperiments,onRetryInterview,onInterviewAnswerChange,onRetryQuotes,onRetryBooks,onRetryBible,onRetryActionPlan,onRetrySocratic,onRetryTest,onRetrySimulation,onSelectCrossword,onSelectCryptic,onSelectOpposites,onSelectConnections,onSelectMillionaire,onBackToGamesMenu,onCrosswordInputChange,onCrypticInputChange,onOppositesInputChange,onConnectionsStateChange,onMillionaireStateChange,onRetryConfession,onRetryAppIdeas,onRetryHumor,onRetryCurious,onAsk,curiosityQuestions,onTuneAbstraction,onTuneBlend,onTunePreface,onTuneNext,onTuneInception,onTuneGlossary,onTuneEssay,onTuneExamples,onTuneResources,onTuneShopping,onTuneEncyclopedia,onTuneBefore,onTuneCompare,onTuneTimeline,onTuneButterfly,onTuneExperiments,onTuneInterview,onRetryInvestment,onTuneInvestment,onRetryPrediction,onTunePrediction,onPredict,onTuneQuotes,onTuneBooks,onTuneBible,onTuneActionPlan,onTuneSocratic,onTuneTest,onTuneSimulation,onTuneGames,onTuneAppIdeas,onTuneConfession,onTuneHumor,onUnitConfused,onUnitUnconfused,prefs,topLevel,canBlend,onGenerateBlend,isPoetry,isThreads,isReminders,reminders,onRemind,remindBusy,onDeleteReminder,onRetryPoetry,onTunePoetry,isInteresting,isCustomApp,onRunApp,appRunBusy,onAppState,onRepairApp,repairingApp,onSaveMine,onRemoveMine,savingMine,myApps,interesting,onOpenInterest,onDeleteInterest,onExploreQuote,interestBusy,interestErr,onSuggestQuotes,suggestBusy,isNotes,notesSub,noteTools,onDeleteNote,onDeleteLater,pendingJobs,onSource,highlightSrc,onOpenNotes}){
+function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception,isGlossary,isExamples,isResources,isShopping,isEncyclopedia,isBefore,isCompare,isTimeline,isButterfly,isExperiments,isInterview,isInvestment,isPrediction,isQuotes,isBooks,isBible,isActionPlan,isSocratic,isTest,isSimulation,isGames,isAppIdeas,isConfession,isHumor,isCurious,onBack,tab,setTab,nodeData,loadingLevels,loadingBlend,error,onRetryLevels,onRetryPreface,onOpenPrefaceEntry,onRetryNext,onOpenNextEntry,onRetryInception,onOpenInceptionEntry,onRetryGlossary,onRetryEssay,onRetryExamples,onRetryResources,onRetryShopping,onRetryEncyclopedia,onRetryBefore,onRetryCompare,onRetryTimeline,onRetryButterfly,onRetryExperiments,onRetryInterview,onInterviewAnswerChange,onRetryQuotes,onRetryBooks,onRetryBible,onRetryActionPlan,onRetrySocratic,onRetryTest,onRetrySimulation,onSelectCrossword,onSelectCryptic,onSelectOpposites,onSelectConnections,onSelectMillionaire,onBackToGamesMenu,onCrosswordInputChange,onCrypticInputChange,onOppositesInputChange,onConnectionsStateChange,onMillionaireStateChange,onRetryConfession,onRetryAppIdeas,onRetryHumor,onRetryCurious,onAsk,curiosityQuestions,onTuneAbstraction,onTuneBlend,onTunePreface,onTuneNext,onTuneInception,onTuneGlossary,onTuneEssay,onTuneExamples,onTuneResources,onTuneShopping,onTuneEncyclopedia,onTuneBefore,onTuneCompare,onTuneTimeline,onTuneButterfly,onTuneExperiments,onTuneInterview,onRetryInvestment,onTuneInvestment,onRetryPrediction,onTunePrediction,onPredict,onTuneQuotes,onTuneBooks,onTuneBible,onTuneActionPlan,onTuneSocratic,onTuneTest,onTuneSimulation,onTuneGames,onTuneAppIdeas,onTuneConfession,onTuneHumor,onUnitConfused,onUnitUnconfused,prefs,topLevel,canBlend,onGenerateBlend,isPoetry,isThreads,isMentor,isReminders,reminders,onRemind,remindBusy,onDeleteReminder,onRetryPoetry,onTunePoetry,isInteresting,isCustomApp,onRunApp,appRunBusy,onAppState,onRepairApp,repairingApp,onSaveMine,onRemoveMine,savingMine,myApps,interesting,onOpenInterest,onDeleteInterest,onExploreQuote,interestBusy,interestErr,onSuggestQuotes,suggestBusy,isNotes,notesSub,noteTools,onDeleteNote,onDeleteLater,pendingJobs,onSource,highlightSrc,onOpenNotes}){
   const unitConfused=!!nodeData?.unitConfused;
 
   if(isPreface){
@@ -6764,6 +6803,13 @@ function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception
       </div>
     </div>
   </>;
+  if(isMentor){
+    return <div className="space-y-5">
+      {head("text-amber-300")}
+      {error&&<ErrorNote message={error}/>}
+      <MentorPanel loading={loadingLevels} data={nodeData}/>
+    </div>;
+  }
   if(isThreads){
     return <div className="space-y-5">
       {head("text-stone-200")}
@@ -7767,6 +7813,37 @@ function RemindersPanel({reminders,onDelete}){
   </div>;
 }
 // the image card: a designed poster, drawn on a canvas (1080×1350) — glow, grain, giant faded glyph, highlighted words
+function MentorPanel({loading,data}){
+  const [open,setOpen] = useState(0);
+  if(loading) return <Spinner label="менторът подготвя уроците…"/>;
+  const L = data?.mentorLessons||[]; if(!L.length) return null;
+  const row = (a,b,i,kind)=>{
+    if(kind==="stopstart" || kind==="reverse") return <li key={i} className="flex gap-3"><span className="font-display font-bold text-amber-300 shrink-0">{i+1}.</span><span><b className="text-stone-100">{a}</b>{b?<span className="text-stone-400"> — {b}</span>:null}</span></li>;
+    if(kind==="quickfix") return <li key={i} className="flex gap-3 items-start"><span className="w-7 h-7 rounded-full bg-amber-500 text-stone-950 font-bold flex items-center justify-center shrink-0">{i+1}</span><span><b className="text-stone-100">{a}</b>{b?<span className="block text-stone-400 text-sm">{b}</span>:null}</span></li>;
+    if(kind==="reality") return <li key={i} className="flex gap-4 items-baseline"><span className="font-display text-3xl font-bold text-sky-300 shrink-0 min-w-[4.5rem]">{a}</span><span className="text-stone-200">{b}</span></li>;
+    if(kind==="routine" || kind==="compound") return <li key={i} className="relative pl-6 pb-3 border-l-2 border-emerald-700 last:pb-0"><span className="absolute -left-[7px] top-1 w-3 h-3 rounded-full bg-emerald-400"/><span className="font-mono-cal text-xs text-emerald-300 uppercase tracking-wide">{a}</span><span className="block text-stone-200">{b}</span></li>;
+    if(kind==="balance") return <li key={i} className="grid grid-cols-[1fr_auto_1fr] gap-2 items-center"><span className="text-stone-400 line-through decoration-red-500/70">{a}</span><span className="text-stone-500">→</span><span className="text-stone-100 font-semibold">{b}</span></li>;
+    return <li key={i}>{a} {b}</li>;
+  };
+  return <div className="space-y-3">
+    <div className="flex flex-wrap gap-1.5">{L.map((l,i)=>{ const F=MENTOR_FORMATS[l.fmt];
+      return <button key={i} onClick={()=>setOpen(i)} className={`font-mono-cal text-[11px] px-2.5 py-1 rounded-full border ${open===i?"border-amber-500 text-amber-200 bg-amber-950/30":"border-stone-700 text-stone-400 hover:border-amber-700"}`}>{F.icon} {F.name}</button>; })}</div>
+    {L.map((l,i)=>{ const F=MENTOR_FORMATS[l.fmt]; if(i!==open) return null;
+      return <article key={i} data-no-tools className="rounded-xl border border-stone-700 bg-stone-900/60 p-5 space-y-4">
+        <div className="font-mono-cal text-[10px] uppercase tracking-wide text-amber-400">{F.icon} {F.name}</div>
+        {l.title && <h3 className="font-display text-xl font-bold text-stone-100 leading-snug">{l.title}</h3>}
+        {l.hook && <p className="font-read text-lg text-stone-100 leading-relaxed">{l.hook}</p>}
+        {l.label && <div className={`inline-block font-mono-cal text-xs px-3 py-1.5 rounded-lg ${l.fmt==="reverse"||l.fmt==="balance"||l.fmt==="compound"?"bg-amber-500/15 text-amber-200 border border-amber-700":"bg-stone-800 text-stone-200 border border-stone-700"}`}>{l.label}</div>}
+        {l.items?.length>0 && <ul data-no-tools className={`font-read ${l.fmt==="routine"||l.fmt==="compound"?"":"space-y-3"}`}>{l.items.map(([a,b],j)=>row(a,b,j,l.fmt))}</ul>}
+        {l.closer && <p className="font-read italic text-amber-100/90 border-t border-stone-800 pt-3">{l.closer}</p>}
+      </article>; })}
+    <div className="flex justify-between font-mono-cal text-[11px] text-stone-500">
+      <button disabled={open===0} onClick={()=>setOpen(o=>o-1)} className="disabled:opacity-30 hover:text-stone-300">← предишен</button>
+      <span>{open+1} / {L.length}</span>
+      <button disabled={open===L.length-1} onClick={()=>setOpen(o=>o+1)} className="disabled:opacity-30 hover:text-stone-300">следващ →</button>
+    </div>
+  </div>;
+}
 function drawThreadsCard(canvas, card, topic){
   const W=1080, H=1350; canvas.width=W; canvas.height=H; const g=canvas.getContext("2d");
   const P = THREADS_PALETTES[card?.palette] || THREADS_PALETTES.ember; const T = card?.template || "quote";
@@ -8116,8 +8193,8 @@ function InterestingPanel({entries,onOpen,onDelete}){
     ))}
   </div>;
 }
-const REFLECT_KEYS = ["isInterview","isSocratic","isActionPlan"];
-const REFLECT_HINT = {isInterview:"подкаст: водещ и гост разговарят за това", isSocratic:"въпроси, които те водят сам до отговора", isActionPlan:"какво да направиш на етапи"};
+const REFLECT_KEYS = ["isInterview","isSocratic","isActionPlan","isMentor"];
+const REFLECT_HINT = {isInterview:"подкаст: водещ и гост разговарят за това", isSocratic:"въпроси, които те водят сам до отговора", isActionPlan:"какво да направиш на етапи", isMentor:"уроци от ментор в 7 формата"};
 // 💡 Разгледай — options in groups. Everything not listed here (Речник, Общ преглед, Примери, Енциклопедия, Сравнения,
 // Poetry, Learn from Bible) stays on top, ungrouped. Rework and the habit live in 🪞 Рефлексия.
 const EXPLORE_GROUPS = [
@@ -8161,13 +8238,14 @@ async function genReflectTitles(item, here){
 ${here?`(it is part of „${here}“)\n`:""}Write, in the SAME language as the item (Cyrillic = BULGARIAN), titles of 3-8 words, like the name of a podcast episode / a magazine article, specific to THIS item, honest, no clickbait, no quotes, no emoji:
 1) a PODCAST episode where a host interviews a guest about the personal side of this item;
 2) a SOCRATIC dialogue — guiding questions that lead the learner to understand it by themselves;
-3) a REWORK — a concrete step-by-step plan of what the learner could actually DO with this in life.
+3) a REWORK — a concrete step-by-step plan of what the learner could actually DO with this in life;
+3b) a MENTOR session — practical life lessons a wise mentor would draw from this;
 4) a HABIT: decide whether this item can honestly inspire an everyday-life habit (work, relationships, health, money, stress, family, decisions — not reading or studying). If yes: the LESSON it teaches (3-8 words) and the habit itself (3-8 words, what you will do and ideally when). If the link would be forced, write NONE for both.
-Output EXACTLY: ###POD### title ###SOC### title ###RW### title ###HL### lesson or NONE ###HT### habit or NONE ###END###`, 320);
-  const f = extractSequentialFields(raw, ["POD","SOC","RW","HL","HT"]);
+Output EXACTLY: ###POD### title ###SOC### title ###RW### title ###MN### title ###HL### lesson or NONE ###HT### habit or NONE ###END###`, 320);
+  const f = extractSequentialFields(raw, ["POD","SOC","RW","MN","HL","HT"]);
   const c = t=>(t||"").trim().replace(/^["„“']+|["“”']+$/g,"");
   const none = t=>/^(NONE|НЯМА)\b/i.test(c(t)) || !c(t);
-  return {isInterview:c(f.POD), isSocratic:c(f.SOC), isActionPlan:c(f.RW), habit: none(f.HT) ? (f.HT===undefined ? null : {none:true}) : {title:c(f.HT), lesson: none(f.HL) ? "" : c(f.HL)}};
+  return {isInterview:c(f.POD), isSocratic:c(f.SOC), isActionPlan:c(f.RW), isMentor:c(f.MN), habit: none(f.HT) ? (f.HT===undefined ? null : {none:true}) : {title:c(f.HT), lesson: none(f.HL) ? "" : c(f.HL)}};
 }
 function QuoteExplorer({q,srcId,startOpen,onlyReflect,onlyGroup,topicLevel,habitTools,exclude,onExplore,suggestions,suggestionsV,onSuggest,suggestBusy,interestBusy,interestErr,interesting,onOpenInterest}){
   const [open,setOpen] = useState(!!startOpen);
