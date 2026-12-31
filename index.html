@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-30 · 12:45";
+const APP_VERSION = "2026-12-31 · 13:45";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -1032,6 +1032,27 @@ Output EXACTLY in this format, nothing before the first marker or after the last
 }
 
 // Цитати: only quotes the model is genuinely confident are real and accurately attributed — better fewer than fabricated
+// 📚 Цитати from Ресурси, about one item: what real people said about it — never invented
+async function genRealQuotes(topicLabel, subject){
+  const raw = await callClaudeRaw(NOSRC+`A learner studies this: ${subject} (broader context: "${topicLabel}").
+Find 4-6 things REAL people have said or written that shed light on it — from different angles (a scientist, a practitioner, a classic author, a critic…). Each is one of:
+- quote: the exact words, ONLY if you are certain of the wording and the author
+- opinion: what a real, named person argues, faithfully PARAPHRASED (not in their words) — use this whenever you are not sure of the exact wording
+- reference: a real book, paper or talk worth reading on this, with what it says
+Never invent a person, a quote, a title or a year. If unsure of a year, leave it out. Fewer items is better than a doubtful one.
+Write in the SAME language as the material (Cyrillic = BULGARIAN, never Russian; a quote originally in another language may be given in faithful translation — then say so in SOURCE). Never use the " character.
+For each item output one line: KIND | text | author | who they are (few words) | source (work, year — if known) | why it matters here (one short line)
+KIND is quote, opinion or reference. Wrap all lines exactly like this: ###TEXT###the lines###TEXT_END###`, 1400, 0, 2000);
+  const out = [];
+  for(const line of extractField(raw,"TEXT").split("\n")){
+    const p = line.split("|").map(x=>x.trim()); if(p.length<3) continue;
+    const kind = (p[0].toLowerCase().match(/quote|opinion|reference/)||[""])[0]; if(!kind || !p[1] || !p[2]) continue;
+    const val = x=>(x && !/^[-—–?]+$/.test(x)) ? x : "";
+    out.push({quote:p[1].replace(/^["„“'«]+|["“”'»]+$/g,""), author:p[2], role:[val(p[3]), val(p[4])].filter(Boolean).join(" · "), why:val(p[5]), kind, speculative:false});
+  }
+  if(!out.length) throw new Error("не намерих сигурни цитати за това");
+  return out;
+}
 async function genQuotes(topicLabel, subtopicName, levelHint) {
   if(SOURCE_TEXT){
     // План по текст: the AI only CHOOSES sentences by number — the quote text itself is cut from the source by the
@@ -3953,6 +3974,19 @@ function Aperture() {
     finally{(isCur(id)&&setLoadingL(false));}
   }
 
+  const [aiToolsBusy,setAiToolsBusy] = useState(false);
+  async function doLoadAITools(){
+    const id = nodeId; if(!id) return;
+    const subName = interestOpen ? `частта „${(interestOpen.quote||"").slice(0,500)}“ — в контекста на „${hierarchy?.[subtopicIdx]?.name||""}“` : (hierarchy?.[subtopicIdx]?.name||"");
+    setAiToolsBusy(true);
+    try{
+      const aiTools = await genAIToolPrompts(currentTopic?.prompt||currentTopic?.name||"", subName);
+      const nd = await loadJSON(`node:${id}`, {});
+      const updated = {...(nd||{}), ...(nodeData||{}), aiTools, aiToolsErr:null};
+      isCur(id) && setNodeData(updated); await saveJSON(`node:${id}`, updated);
+    }catch(e){ isCur(id) && setNodeData(d=>({...(d||{}), aiToolsErr:e.message})); }
+    finally{ setAiToolsBusy(false); }
+  }
   async function tuneInception(){
     if(!nodeData||nodeData.tunedInception)return;
     const level = nodeData.inceptionLevel;
@@ -5398,7 +5432,9 @@ function Aperture() {
       }
     } else if(isQuotesItem(item)){
       if(!existing?.quotes?.length || (SOURCE_TEXT && existing.quotesV!==3)){
-        const quotes = (SOURCE_TEXT && subItem.sourceQuotes?.length) ? subItem.sourceQuotes : await genQuotes(topicPrompt, subItem.name, subLevelMeta);
+        const fromItem = /^(частта|цитата) „/.test(subItem.name||""); // opened from 📚 Ресурси under one item → real quotes from outside
+        const quotes = fromItem ? await genRealQuotes(topicPrompt, subItem.name)
+          : (SOURCE_TEXT && subItem.sourceQuotes?.length) ? subItem.sourceQuotes : await genQuotes(topicPrompt, subItem.name, subLevelMeta);
         await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), quotes, quotesLevel:subLevel, quotesV:SOURCE_TEXT?3:undefined, tunedQuotes:existing?.tunedQuotes||false});
       }
     } else if(isBooksItem(item)){
@@ -5714,6 +5750,7 @@ function Aperture() {
               onOpenNextEntry={(entryIdx)=>openNextEntry(subtopicIdx,entryIdx)}
               onRetryInception={()=>doLoadInception(nodeId,hierarchy[subtopicIdx].name,hierarchy[subtopicIdx].activeLevel,nodeData)}
               onOpenInceptionEntry={(entryIdx)=>openInceptionEntry(subtopicIdx,entryIdx)}
+              onLoadAITools={doLoadAITools} aiToolsBusy={aiToolsBusy}
               onRetryGlossary={()=>doLoadGlossary(nodeId,hierarchy[subtopicIdx].name,hierarchy[subtopicIdx].activeLevel,nodeData,curNodeItem?.terms||[])}
               onRetryEssay={()=>doLoadEssay(nodeId,hierarchy[subtopicIdx].name,hierarchy[subtopicIdx].activeLevel,nodeData)}
               onRetryExamples={()=>doLoadExamples(nodeId,hierarchy[subtopicIdx].name,hierarchy[subtopicIdx].activeLevel,nodeData)}
@@ -6538,7 +6575,7 @@ function SubsubList({topic,subtopic,onBack,onPick,onChangeLevel,currentLevel,onG
   </div>;
 }
 
-function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception,isGlossary,isExamples,isResources,isShopping,isEncyclopedia,isBefore,isCompare,isTimeline,isButterfly,isExperiments,isInterview,isInvestment,isPrediction,isQuotes,isBooks,isBible,isActionPlan,isSocratic,isTest,isSimulation,isGames,isAppIdeas,isConfession,isHumor,isCurious,onBack,tab,setTab,nodeData,loadingLevels,loadingBlend,error,onRetryLevels,onRetryPreface,onOpenPrefaceEntry,onRetryNext,onOpenNextEntry,onRetryInception,onOpenInceptionEntry,onRetryGlossary,onRetryEssay,onRetryExamples,onRetryResources,onRetryShopping,onRetryEncyclopedia,onRetryBefore,onRetryCompare,onRetryTimeline,onRetryButterfly,onRetryExperiments,onRetryInterview,onInterviewAnswerChange,onRetryQuotes,onRetryBooks,onRetryBible,onRetryActionPlan,onRetrySocratic,onRetryTest,onRetrySimulation,onSelectCrossword,onSelectCryptic,onSelectOpposites,onSelectConnections,onSelectMillionaire,onBackToGamesMenu,onCrosswordInputChange,onCrypticInputChange,onOppositesInputChange,onConnectionsStateChange,onMillionaireStateChange,onRetryConfession,onRetryAppIdeas,onRetryHumor,onRetryCurious,onAsk,curiosityQuestions,onTuneAbstraction,onTuneBlend,onTunePreface,onTuneNext,onTuneInception,onTuneGlossary,onTuneEssay,onTuneExamples,onTuneResources,onTuneShopping,onTuneEncyclopedia,onTuneBefore,onTuneCompare,onTuneTimeline,onTuneButterfly,onTuneExperiments,onTuneInterview,onRetryInvestment,onTuneInvestment,onRetryPrediction,onTunePrediction,onPredict,onTuneQuotes,onTuneBooks,onTuneBible,onTuneActionPlan,onTuneSocratic,onTuneTest,onTuneSimulation,onTuneGames,onTuneAppIdeas,onTuneConfession,onTuneHumor,onUnitConfused,onUnitUnconfused,prefs,topLevel,canBlend,onGenerateBlend,isPoetry,isThreads,isMentor,itemSrcId,isReminders,reminders,onRemind,remindBusy,onDeleteReminder,onRetryPoetry,onTunePoetry,isInteresting,isCustomApp,onRunApp,appRunBusy,onAppState,onRepairApp,repairingApp,onSaveMine,onRemoveMine,savingMine,myApps,interesting,onOpenInterest,onDeleteInterest,onExploreQuote,interestBusy,interestErr,onSuggestQuotes,suggestBusy,isNotes,notesSub,noteTools,onDeleteNote,onDeleteLater,pendingJobs,onSource,highlightSrc,onOpenNotes}){
+function NodeView({onLoadAITools,aiToolsBusy,topic,subtopic,subsub,isOverview,isPreface,isNext,isInception,isGlossary,isExamples,isResources,isShopping,isEncyclopedia,isBefore,isCompare,isTimeline,isButterfly,isExperiments,isInterview,isInvestment,isPrediction,isQuotes,isBooks,isBible,isActionPlan,isSocratic,isTest,isSimulation,isGames,isAppIdeas,isConfession,isHumor,isCurious,onBack,tab,setTab,nodeData,loadingLevels,loadingBlend,error,onRetryLevels,onRetryPreface,onOpenPrefaceEntry,onRetryNext,onOpenNextEntry,onRetryInception,onOpenInceptionEntry,onRetryGlossary,onRetryEssay,onRetryExamples,onRetryResources,onRetryShopping,onRetryEncyclopedia,onRetryBefore,onRetryCompare,onRetryTimeline,onRetryButterfly,onRetryExperiments,onRetryInterview,onInterviewAnswerChange,onRetryQuotes,onRetryBooks,onRetryBible,onRetryActionPlan,onRetrySocratic,onRetryTest,onRetrySimulation,onSelectCrossword,onSelectCryptic,onSelectOpposites,onSelectConnections,onSelectMillionaire,onBackToGamesMenu,onCrosswordInputChange,onCrypticInputChange,onOppositesInputChange,onConnectionsStateChange,onMillionaireStateChange,onRetryConfession,onRetryAppIdeas,onRetryHumor,onRetryCurious,onAsk,curiosityQuestions,onTuneAbstraction,onTuneBlend,onTunePreface,onTuneNext,onTuneInception,onTuneGlossary,onTuneEssay,onTuneExamples,onTuneResources,onTuneShopping,onTuneEncyclopedia,onTuneBefore,onTuneCompare,onTuneTimeline,onTuneButterfly,onTuneExperiments,onTuneInterview,onRetryInvestment,onTuneInvestment,onRetryPrediction,onTunePrediction,onPredict,onTuneQuotes,onTuneBooks,onTuneBible,onTuneActionPlan,onTuneSocratic,onTuneTest,onTuneSimulation,onTuneGames,onTuneAppIdeas,onTuneConfession,onTuneHumor,onUnitConfused,onUnitUnconfused,prefs,topLevel,canBlend,onGenerateBlend,isPoetry,isThreads,isMentor,itemSrcId,isReminders,reminders,onRemind,remindBusy,onDeleteReminder,onRetryPoetry,onTunePoetry,isInteresting,isCustomApp,onRunApp,appRunBusy,onAppState,onRepairApp,repairingApp,onSaveMine,onRemoveMine,savingMine,myApps,interesting,onOpenInterest,onDeleteInterest,onExploreQuote,interestBusy,interestErr,onSuggestQuotes,suggestBusy,isNotes,notesSub,noteTools,onDeleteNote,onDeleteLater,pendingJobs,onSource,highlightSrc,onOpenNotes}){
   const unitConfused=!!nodeData?.unitConfused;
 
   if(isPreface){
@@ -6601,6 +6638,7 @@ function NodeView({topic,subtopic,subsub,isOverview,isPreface,isNext,isInception
       <p className="font-read text-stone-500 text-sm italic">Промптове, които AI би задал на себе си, за да усвои това знание максимално ефективно — избери един да разгърнеш в отделен план.</p>
       {error&&<ErrorNote message={error} onRetry={onRetryInception}/>}
       <InceptionPanel loading={loadingLevels} entries={nodeData?.entries||[]} tuned={!!nodeData?.tunedInception} onTune={onTuneInception} onOpen={onOpenInceptionEntry}/>
+      {!loadingLevels && (nodeData?.entries||[]).length>0 && <AIToolPrompts data={nodeData} onGenerate={GUEST?null:onLoadAITools} busy={aiToolsBusy}/>}
     </div>;
   }
 
@@ -7812,6 +7850,63 @@ function RemindersPanel({reminders,onDelete}){
 // the image card: a designed poster, drawn on a canvas (1080×1350) — glow, grain, giant faded glyph, highlighted words
 const MENTOR_LAYOUT = {contrarian:"stopstart", number:"reality", story:"routine", list:"quickfix", myth:"balance", question:"stopstart"};
 function mentorLessonText(l){ const F=MENTOR_FORMATS[l.fmt]||{}; return [`${F.name||""}: ${l.title||""}`, l.hook, l.label, ...(l.items||[]).map(r=>r.filter(Boolean).join(" — ")), l.closer].filter(Boolean).join("\n"); }
+// 🌀 Inception · AI инструменти: ready prompts that let other AI tools teach this topic their own way
+const AI_TOOLS = [
+  {id:"gemini_img", icon:"🎨", name:"Gemini · изображение", why:"обяснителна илюстрация / инфографика", links:[["Gemini","https://gemini.google.com/app"]],
+    how:"an IMAGE-generation prompt, written in ENGLISH, for one clear, beautiful explanatory illustration or infographic of the core idea: subject, composition, 3-6 short labels (in the learner's language, in quotes), style, colors, aspect ratio 4:5"},
+  {id:"canvas", icon:"🧩", name:"Canvas (Gemini / ChatGPT)", why:"малко интерактивно приложение, с което да си играеш с идеята", links:[["Gemini","https://gemini.google.com/app"],["ChatGPT","https://chatgpt.com"]],
+    how:"a prompt asking Canvas to build ONE small interactive web page that lets the learner play with the idea (sliders, a simulation or a quiz), with what to show, which controls, and what the learner should discover"},
+  {id:"notebooklm", icon:"📓", name:"NotebookLM", why:"аудио разговор (подкаст) и карта на мисли по темата", links:[["NotebookLM","https://notebooklm.google.com"]],
+    how:"(1) what to paste into the Audio Overview 'Customize' box — focus, angle, what to explain simply, what to skip; (2) 3 kinds of good sources to add (no invented URLs)"},
+  {id:"perplexity", icon:"🔎", name:"Perplexity", why:"актуални отговори с източници", links:[["Perplexity","https://www.perplexity.ai"]],
+    how:"a research prompt asking for sourced, current answers to the 3 most important open questions about this, with a request to cite sources and flag disagreements"},
+  {id:"napkin", icon:"🗺️", name:"Napkin", why:"диаграма от текст", links:[["Napkin","https://www.napkin.ai"]],
+    how:"a short structured text (5-8 lines: a title, then cause → effect or steps) that Napkin can turn into a clear diagram of the idea"},
+  {id:"gamma", icon:"📊", name:"Gamma", why:"кратка презентация", links:[["Gamma","https://gamma.app"]],
+    how:"a prompt for a 6-8 slide deck that teaches this: the slide titles in order and one line on each"},
+  {id:"suno", icon:"🎵", name:"Suno", why:"песен-мнемоника, която да запомниш", links:[["Suno","https://suno.com"]],
+    how:"a music style line + short, catchy lyrics (2 verses + chorus) that carry the key facts so they are easy to remember"},
+  {id:"claude", icon:"✳️", name:"Claude", why:"интерактивна визуализация на механизма", links:[["Claude","https://claude.ai"]],
+    how:"a prompt asking Claude to build an interactive artifact (a visual simulation or step-through) that shows HOW the mechanism works, with what to show and what to let the learner change"},
+];
+async function genAIToolPrompts(topicLabel, subject){
+  const ask = tools => callClaudeRaw(`A learner studies "${subject}" (broader context: "${topicLabel}"). Write ready-to-paste prompts for other AI tools, so each tool helps the learner understand THIS in its own way. Be specific to this content (names, mechanisms, examples) — never generic.
+${tools.map(t=>`- ${t.id}: ${t.how}`).join("\n")}
+Unless a tool says ENGLISH, write the prompt in the learner's language (Cyrillic = BULGARIAN, never Russian) and ask the tool to answer in that language. Never use the " character.
+For EACH tool, in the order given, output: ###TOOL### the id ###PROMPT### the prompt (real line breaks allowed) ###NEXT###`, 1800, 0, 2400);
+  const parse = raw => (raw||"").split("###NEXT###").map(p=>{ const f = extractSequentialFields(p, ["TOOL","PROMPT"]); const id=(f.TOOL||"").trim().toLowerCase().replace(/[^a-z_]/g,""); const pr=(f.PROMPT||"").trim();
+    return AI_TOOLS.some(t=>t.id===id) && pr ? {id, prompt:pr} : null; }).filter(Boolean);
+  const res = await Promise.all([ask(AI_TOOLS.slice(0,4)), ask(AI_TOOLS.slice(4))].map(p=>p.catch(()=>"")));
+  const out = res.flatMap(parse);
+  if(!out.length) throw new Error("не успях да подготвя промптовете");
+  return AI_TOOLS.map(t=>out.find(x=>x.id===t.id)).filter(Boolean);
+}
+function AIToolPrompts({data, onGenerate, busy}){
+  const [copied,setCopied] = useState(""); const [open,setOpen] = useState({});
+  const list = data?.aiTools||[];
+  useEffect(()=>{ if(!list.length && onGenerate && !busy && !data?.aiToolsErr) onGenerate(); }, [list.length]);
+  const copy = async (t,k)=>{ try{ await navigator.clipboard.writeText(t); setCopied(k); setTimeout(()=>setCopied(""),1500); }catch(_){ } };
+  return <div data-no-tools className="space-y-3 pt-2">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="font-display text-lg font-bold text-stone-100">🛠️ Промптове за AI инструменти</h3>
+      {list.length>0 && onGenerate && <button onClick={onGenerate} disabled={busy} className="font-mono-cal text-[10px] uppercase tracking-wide text-stone-400 hover:text-stone-200 disabled:opacity-50">↻ нови</button>}
+    </div>
+    <p className="font-read text-stone-500 text-sm">Готови промптове: всеки инструмент обяснява темата по своя начин. Копирай и отвори.</p>
+    {busy && <Spinner label="подготвям промптовете…"/>}
+    {!busy && data?.aiToolsErr && <button onClick={onGenerate} className="font-read text-xs text-red-300">⚠ {data.aiToolsErr} — натисни, за да опиташ пак.</button>}
+    {!busy && list.map(x=>{ const T = AI_TOOLS.find(t=>t.id===x.id); if(!T) return null; const long = x.prompt.length>260;
+      return <div key={x.id} className="rounded-lg border border-indigo-900/60 bg-indigo-950/10 p-3 space-y-2">
+        <div className="flex items-start gap-2"><span className="text-xl leading-none">{T.icon}</span>
+          <div className="flex-1"><div className="font-read font-semibold text-stone-100">{T.name}</div><div className="font-read text-xs text-stone-400">{T.why}</div></div></div>
+        <pre className={`whitespace-pre-wrap font-read text-sm text-stone-200 bg-stone-950/60 rounded p-2.5 ${long && !open[x.id] ? "max-h-28 overflow-hidden" : ""}`}>{x.prompt}</pre>
+        {long && <button onClick={()=>setOpen(o=>({...o,[x.id]:!o[x.id]}))} className="font-mono-cal text-[10px] text-stone-400 hover:text-stone-200">{open[x.id]?"▴ по-малко":"▾ целият промпт"}</button>}
+        <div className="flex flex-wrap gap-2">
+          <button onClick={()=>copy(x.prompt,x.id)} className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-1.5 rounded bg-stone-100 text-stone-900">{copied===x.id?"✓ копирано":"📋 Копирай"}</button>
+          {T.links.map(([n,u])=><a key={u} href={u} target="_blank" rel="noopener noreferrer" className="font-mono-cal text-[11px] uppercase tracking-wide px-3 py-1.5 rounded border border-indigo-700 text-indigo-200">↗ {n}</a>)}
+        </div>
+      </div>; })}
+  </div>;
+}
 function MentorPanel({loading,data,tools,srcId}){
   const [open,setOpen] = useState(0);
   if(loading) return <Spinner label="менторът подготвя уроците…"/>;
@@ -8199,11 +8294,12 @@ const REFLECT_HINT = {isInterview:"подкаст: водещ и гост раз
 // 💡 Разгледай — options in groups. Everything not listed here (Речник, Общ преглед, Примери, Енциклопедия, Сравнения,
 // Poetry, Learn from Bible) stays on top, ungrouped. Rework and the habit live in 🪞 Рефлексия.
 const EXPLORE_GROUPS = [
-  {id:"res",  label:"📚 Ресурси",       keys:["isResources","isBooks","isShopping"]},
+  {id:"res",  label:"📚 Ресурси",       keys:["isResources","isBooks","isShopping","isQuotes"]},
   {id:"hist", label:"🕰 История",       keys:["isBefore","isTimeline","isButterfly"]},
   {id:"fun",  label:"🎉 Забавни",       keys:["isExperiments","isConfession","isHumor"]},
   {id:"play", label:"🎮 Игри и тест",   keys:["isGames","isTest"], games:true},
   {id:"social", label:"📣 Social",      keys:["isThreads"], always:true},
+  {id:"follow", label:"✝️ Following",   keys:["isBible"], always:true},
 ];
 const GROUPED_KEYS = EXPLORE_GROUPS.flatMap(g=>g.keys);
 // 🎮 the games themselves are options in the „Игри и тест“ dropdown (all live in one Игри entry per quote)
@@ -8374,7 +8470,8 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,onlyGroup,topicLevel,habit
         {interestErr && interestErr.quote===q.quote && <span className="w-full font-read text-xs text-red-300">⚠ {interestErr.msg} — опитай пак.</span>}
       </div>;
     }
-    const sug = g ? groupSug(g) : appOpts;
+    // 📱 Приложения also holds 🌀 Inception: questions for AI + ready prompts for Gemini, Canvas, NotebookLM…
+    const sug = g ? groupSug(g) : [{key:"isInception", catchy:"", autoTitle:true, hint:"въпроси към AI + промптове за Gemini, Canvas, NotebookLM…"}, ...appOpts];
     const rest = g ? g.keys.filter(k=>!sug.some(x=>x.key===k) && !(exclude && exclude.key===k)) : [];
     return <div className="mt-2 flex flex-wrap gap-2 pl-2 border-l border-yellow-900/60">
       {(!keys || legacy) && mineBusy && <span className="w-full flex items-center gap-1 text-xs text-stone-400 font-mono-cal"><Loader2 size={12} className="animate-spin"/> {g ? "подбирам подходящите…" : "подбирам приложения за това…"}</span>}
@@ -8868,8 +8965,11 @@ function QuotesPanel({loading,quotes,tuned,onTune,onRemind,remindBusy,reminders,
           {highlight && q.quote===highlight && <div className="font-mono-cal text-[10px] uppercase tracking-wide text-amber-400 mb-1.5">↳ източникът на бележката</div>}
           {q.speculative && <div className="font-mono-cal text-[10px] uppercase tracking-wide text-amber-500 mb-1.5">⚠ Хипотетично — не е потвърден реален цитат</div>}
           <ItemTitle text={q.quote} className="font-display text-base font-bold text-pink-200 mb-1.5 leading-snug"/>
-          <p className="font-read text-stone-100 leading-relaxed text-lg italic">„{cleanQuoteText(q.quote)}“</p>
+          {q.kind && q.kind!=="quote" && <div className="mb-1 font-mono-cal text-[10px] uppercase tracking-wide text-stone-500">{q.kind==="opinion"?"мнение · преразказ":"референция"}</div>}
+          {q.kind==="opinion"||q.kind==="reference" ? <p className="font-read text-stone-100 leading-relaxed text-lg">{cleanQuoteText(q.quote)}</p>
+            : <p className="font-read text-stone-100 leading-relaxed text-lg italic">„{cleanQuoteText(q.quote)}“</p>}
           <div className="mt-2 font-mono-cal text-xs text-pink-400">— {q.author}{q.role?`, ${q.role}`:""}</div>
+          {q.why && <div className="mt-1 font-read text-xs text-stone-400">{q.why}</div>}
           {q.curiosity && <CuriosityHook c={q.curiosity} quote={q.quote} author={q.author} tools={laterTools}/>}
           {laterTools ? <ItemTools text={q.quote} label={`Цитат · ${q.author||"Из текста"}`} srcId={null} tools={laterTools}/> : <>
           <RemindButton quote={q.quote} refText={q.author} onRemind={onRemind} remindBusy={remindBusy} reminders={reminders} title={habitTitles?.[q.quote]} lesson={habitLessons?.[q.quote]}/>
@@ -9667,8 +9767,11 @@ function SourceGroup({sub,tools,onOverview,onNotes}){
     </div>
     {sub.sourceQuotes.map((q,i)=>(
       <div key={i} className="rounded border border-pink-900/50 bg-pink-950/10 p-4">
-        <p className="font-read text-stone-100 leading-relaxed text-lg italic">„{cleanQuoteText(q.quote)}“</p>
+        {q.kind && q.kind!=="quote" && <div className="mb-1 font-mono-cal text-[10px] uppercase tracking-wide text-stone-500">{q.kind==="opinion"?"мнение · преразказ":"референция"}</div>}
+        {q.kind==="opinion"||q.kind==="reference" ? <p className="font-read text-stone-100 leading-relaxed text-lg">{cleanQuoteText(q.quote)}</p>
+          : <p className="font-read text-stone-100 leading-relaxed text-lg italic">„{cleanQuoteText(q.quote)}“</p>}
         <div className="mt-2 font-mono-cal text-xs text-pink-400">— {q.author}{q.role?`, ${q.role}`:""}</div>
+        {q.why && <div className="mt-1 font-read text-xs text-stone-400">{q.why}</div>}
         <ItemTools text={q.quote} label={`Цитат · ${q.author||"Из текста"}`} srcId={null} tools={tools}/>
       </div>
     ))}
