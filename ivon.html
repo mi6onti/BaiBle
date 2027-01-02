@@ -1,69 +1,494 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="bg">
 <head>
-<meta charset="UTF-8">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>How old is Ivon?</title>
-<meta name="claude:search" content="A small baby age counter for Ivon. It shows how many days and weeks old the baby is, counting from the birth date 23 November 2026, and updates automatically each day. Soft, centered card layout with large numbers. Also known as a baby age calculator or baby tracker.">
+<title>Ивон – хранене</title>
+<meta name="theme-color" content="#e07a5f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍼</text></svg>">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <style>
-:root {
-  box-sizing: border-box;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  --bg: #fdf6ee; --card: #ffffff; --text: #3b2f2f; --muted: #8a7a72; --accent: #e07a5f;
+:root{
+  --bg:#fdf6ee;--card:#fff;--text:#3b2f2f;--muted:#8a7a72;--line:#efe3d8;
+  --accent:#e07a5f;--ok:#3a9b6e;--warn:#e0a030;--bad:#d64545;--soft:#fbeee6;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --bg: #1d1a1a; --card: #2a2625; --text: #f3e9e2; --muted: #b3a49b; --accent: #f2a285; }
+@media (prefers-color-scheme:dark){
+  :root{--bg:#1b1818;--card:#272323;--text:#f3e9e2;--muted:#b3a49b;--line:#3a3331;--accent:#f2a285;--ok:#5cc596;--warn:#f0c060;--bad:#ff7b7b;--soft:#33292a;}
 }
-:root[data-theme="dark"] { --bg: #1d1a1a; --card: #2a2625; --text: #f3e9e2; --muted: #b3a49b; --accent: #f2a285; }
-html, body { height: 100%; margin: 0; }
-body {
-  background: var(--bg); color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box;
-}
-.card {
-  background: var(--card); border-radius: 24px; padding: 32px 24px;
-  width: 100%; max-width: 380px; text-align: center;
-  box-shadow: 0 8px 30px rgba(0,0,0,.08);
-}
-h1 { margin: 0 0 4px; font-size: 1.6rem; }
-.sub { color: var(--muted); margin: 0 0 24px; font-size: .95rem; }
-.big { font-size: 4rem; font-weight: 700; color: var(--accent); line-height: 1; }
-.label { color: var(--muted); margin: 6px 0 24px; }
-.weeks { font-size: 1.4rem; font-weight: 600; }
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding:16px 16px calc(24px + env(safe-area-inset-bottom));line-height:1.35}
+main{max-width:480px;margin:0 auto;display:grid;gap:14px}
+.card{background:var(--card);border-radius:20px;padding:18px;box-shadow:0 4px 18px rgba(0,0,0,.06)}
+h2{font-size:1rem;margin:0 0 10px}
+.muted{color:var(--muted);font-size:.9rem}
+.hero{display:flex;align-items:center;gap:14px}
+.hero img{width:84px;height:84px;border-radius:50%;object-fit:cover;border:3px solid var(--accent)}
+.hero h1{margin:0;font-size:1.5rem}
+.hero .age{font-weight:600}
+.banner{border-radius:16px;padding:14px;font-weight:600;display:flex;flex-direction:column;gap:8px}
+.banner.bad{background:var(--bad);color:#fff;animation:pulse 1.2s infinite}
+.banner.warn{background:var(--warn);color:#2b2100}
+.banner button{align-self:flex-start;border:0;border-radius:10px;padding:8px 12px;font-weight:600;background:rgba(255,255,255,.85);color:#222}
+@keyframes pulse{50%{opacity:.78}}
+.feedrow{display:flex;gap:16px;align-items:center}
+.bottle{width:64px;flex:none}
+.bottle .out{fill:none;stroke:var(--text);stroke-width:3}
+.bottle .cap{fill:var(--accent)}
+.bottle .fill{fill:var(--accent);transition:all .5s}
+.info{flex:1;display:grid;gap:6px}
+.info b{font-size:1.15rem}
+.bigbtn{width:100%;margin-top:14px;border:0;border-radius:16px;padding:18px;font-size:1.2rem;font-weight:700;
+  background:var(--accent);color:#fff;cursor:pointer}
+.bigbtn:active{transform:scale(.98)}
+.mlrow{display:flex;align-items:center;gap:8px;margin-top:10px}
+input,select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+input[type=number]{width:90px}
+button.sm{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:10px;padding:8px 12px;cursor:pointer}
+button.sm.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stat{background:var(--soft);border-radius:14px;padding:10px 4px}
+.stat .n{font-size:1.5rem;font-weight:700}
+.stat .l{font-size:.75rem;color:var(--muted)}
+.bar{height:12px;border-radius:8px;background:var(--line);overflow:hidden;margin:8px 0}
+.bar>i{display:block;height:100%;background:var(--ok);width:0;transition:width .5s}
+.pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:.8rem;font-weight:700;color:#fff}
+.pill.ok{background:var(--ok)}.pill.warn{background:var(--warn);color:#2b2100}.pill.bad{background:var(--bad)}.pill.none{background:var(--muted)}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list li{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+ul.list li:last-child{border-bottom:0}
+ul.list .x{border:0;background:none;color:var(--muted);font-size:1.1rem;cursor:pointer;padding:4px 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+details summary{cursor:pointer;font-weight:600}
+label.f{display:grid;gap:4px;font-size:.85rem;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.empty{color:var(--muted);text-align:center;padding:8px 0}
+.sync{text-align:center;font-size:.8rem;color:var(--muted)}
 </style>
 </head>
 <body>
-<div class="card">
-  <h1>Ivon 👶</h1>
-  <p class="sub">Born 23.11.2026</p>
-  <div class="big" id="days">–</div>
-  <div class="label" id="daysLabel">days old</div>
-  <div class="weeks" id="weeks">–</div>
-</div>
+<main id="app">
+
+  <section class="card hero">
+    <img alt="Ивон" src="ivon.jpg">
+    <div>
+      <h1>Ивон</h1>
+      <div class="muted" id="birthLine"></div>
+      <div class="age" id="ageLine"></div>
+      <div class="muted" id="weeksLine"></div>
+    </div>
+  </section>
+
+  <div id="banners"></div>
+
+  <section class="card">
+    <div class="feedrow">
+      <svg class="bottle" viewBox="0 0 64 120" aria-label="Хранения днес">
+        <defs><clipPath id="bc"><path d="M24 14h16v8c0 4 8 8 8 20v60a8 8 0 0 1-8 8H24a8 8 0 0 1-8-8V42c0-12 8-16 8-20z"/></clipPath></defs>
+        <rect class="fill" id="bottleFill" x="0" y="110" width="64" height="0" clip-path="url(#bc)"/>
+        <path class="out" d="M24 14h16v8c0 4 8 8 8 20v60a8 8 0 0 1-8 8H24a8 8 0 0 1-8-8V42c0-12 8-16 8-20z"/>
+        <rect class="cap" x="26" y="3" width="12" height="11" rx="4"/>
+      </svg>
+      <div class="info">
+        <div class="muted">Последно хранене</div>
+        <b id="lastTxt">—</b>
+        <div class="muted">Следващо хранене</div>
+        <b id="nextTxt">—</b>
+        <div class="muted" id="nextSub"></div>
+      </div>
+    </div>
+    <div class="mlrow">
+      <span class="muted">Количество:</span>
+      <input type="number" id="mlInput" inputmode="numeric" min="0" step="5"> <span class="muted">мл</span>
+      <span class="muted" id="doseHint" style="margin-left:auto"></span>
+    </div>
+    <button class="bigbtn" id="feedBtn">🍼 Нахраних Ивон</button>
+    <div class="row" style="margin-top:10px;justify-content:space-between">
+      <span class="muted" id="bottleTxt"></span>
+      <button class="sm" id="undoBtn">↩ Върни последното</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="stats">
+      <div class="stat"><div class="n" id="cToday">0</div><div class="l">хранения днес</div></div>
+      <div class="stat"><div class="n" id="c24">0</div><div class="l">последни 24 ч</div></div>
+      <div class="stat"><div class="n" id="left">8</div><div class="l">остават днес</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Дневен минимум <span class="pill none" id="riskPill">—</span></h2>
+    <div class="bar"><i id="ml24Bar"></i></div>
+    <div id="ml24Txt"></div>
+    <div class="muted" id="riskTxt" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Хранения днес</h2>
+    <ul class="list" id="todayList"></ul>
+    <details style="margin-top:12px">
+      <summary>Добави хранене ръчно</summary>
+      <div class="grid2">
+        <label class="f">Кога<input type="datetime-local" id="manT"></label>
+        <label class="f">Мл<input type="number" id="manMl" inputmode="numeric" min="0" step="5"></label>
+      </div>
+      <button class="sm primary" id="manBtn" style="margin-top:10px">Добави</button>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Тегло</h2>
+    <div class="row">
+      <input type="text" id="wInput" inputmode="decimal" placeholder="напр. 4,2 кг или 4200 г" style="flex:1">
+      <button class="sm primary" id="wSave">Запази</button>
+    </div>
+    <div class="muted" id="wInfo" style="margin-top:8px"></div>
+    <ul class="list" id="wList" style="margin-top:6px"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Последните 7 дни</h2>
+    <ul class="list" id="weekList"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Аларма и настройки</h2>
+    <div class="row">
+      <button class="sm primary" id="notifBtn">🔔 Включи аларма и известия</button>
+      <button class="sm" id="testBtn">Тест на алармата</button>
+    </div>
+    <p class="muted">Алармата звучи и вибрира само докато страницата е отворена (на телефона я дръж отворена и със включен екран).</p>
+    <p class="muted">Данните се пазят в облака и се виждат на всички устройства.</p>
+    <details>
+      <summary>Настройки</summary>
+      <div class="grid2">
+        <label class="f">Дата на раждане<input type="date" id="sBirth"></label>
+        <label class="f">Интервал (часове)<input type="number" id="sInterval" step="0.5" min="1"></label>
+        <label class="f">Макс. хранения / 24 ч<input type="number" id="sMax" min="1"></label>
+        <label class="f">Закъснение за „пропуснато“ (мин)<input type="number" id="sGrace" min="0"></label>
+        <label class="f">Формула за минимум
+          <select id="sFormula"><option value="perkg">мл на кг × кг</option><option value="grams6">грамове ÷ 6</option></select></label>
+        <label class="f">Мл на кг<input type="number" id="sPerKg" min="1"></label>
+        <label class="f">Доза под 2 мес. (мл)<input type="number" id="sD0" min="0"></label>
+        <label class="f">Доза на 2 мес. (мл)<input type="number" id="sD1" min="0"></label>
+        <label class="f">Доза от 3 мес. (мл)<input type="number" id="sD2" min="0"></label>
+      </div>
+    </details>
+  </section>
+
+  <div class="sync" id="syncTxt"></div>
+  <p class="muted" style="text-align:center">Приложението е помощно и не заменя съвета на педиатъра.</p>
+</main>
+
 <script>
 (function () {
-  var BORN = Date.UTC(2026, 10, 23); // 23 Nov 2026 (months are 0-based)
-  var DAY = 86400000;
-  function update() {
-    var n = new Date();
-    var today = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate());
-    var d = Math.floor((today - BORN) / DAY);
-    if (d < 0) {
-      document.getElementById('days').textContent = '0';
-      document.getElementById('daysLabel').textContent = 'not born yet';
-      document.getElementById('weeks').textContent = '';
-      return;
-    }
-    var w = Math.floor(d / 7), r = d % 7;
-    document.getElementById('days').textContent = d;
-    document.getElementById('daysLabel').textContent = d === 1 ? 'day old' : 'days old';
-    document.getElementById('weeks').textContent =
-      w + (w === 1 ? ' week' : ' weeks') + (r ? ' and ' + r + (r === 1 ? ' day' : ' days') : '');
+  'use strict';
+  var SUPA_URL = 'https://ochtxuziiblkpcrphrmx.supabase.co';
+  var SUPA_KEY = 'sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0';
+  var H = 3600000, MIN = 60000, DAY = 86400000;
+  var DEF = { birth: '2026-11-23', interval: 3, maxPerDay: 8, grace: 30, formula: 'perkg', mlPerKg: 150, doses: [110, 120, 130] };
+
+  function $(id) { return document.getElementById(id); }
+
+  if (!window.supabase) {
+    document.body.insertAdjacentHTML('afterbegin', '<p style="color:#d64545;padding:16px">Не се зареди Supabase библиотеката. Провери интернет връзката и презареди.</p>');
+    return;
   }
-  update();
-  setInterval(update, 60000);
+  var sb = window.supabase.createClient(SUPA_URL, SUPA_KEY);
+  var loaded = false;
+
+  function mergeSettings(d) {
+    var st = Object.assign({}, DEF, d || {});
+    if (!Array.isArray(st.doses) || st.doses.length !== 3) st.doses = DEF.doses.slice();
+    return st;
+  }
+  var state = { feeds: [], weights: [], settings: mergeSettings() };
+
+  // ---------- helpers ----------
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function fmtTime(ms) { var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function dayKey(ms) { var d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function startOfDay(ms) { var d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function fmtDur(ms) {
+    var m = Math.round(Math.abs(ms) / MIN), h = Math.floor(m / 60); m = m % 60;
+    return h ? h + ' ч ' + pad(m) + ' мин' : m + ' мин';
+  }
+  function fmtDateShort(ms) { var d = new Date(ms); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1); }
+  function toLocalInput(ms) { var d = new Date(ms); return dayKey(ms) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function birthMs() { var p = state.settings.birth.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); }
+  function ageDays(now) { return Math.max(0, Math.round((startOfDay(now) - birthMs()) / DAY)); }
+  function ageMonths(now) {
+    var b = new Date(birthMs()), n = new Date(now);
+    var m = (n.getFullYear() - b.getFullYear()) * 12 + (n.getMonth() - b.getMonth());
+    if (n.getDate() < b.getDate()) m--;
+    return Math.max(0, m);
+  }
+  function doseFor(now) { var m = ageMonths(now), d = state.settings.doses; return m < 2 ? d[0] : m < 3 ? d[1] : d[2]; }
+  function sortedFeeds() { return state.feeds.slice().sort(function (a, b) { return a.t - b.t; }); }
+  function lastFeed() { var f = sortedFeeds(); return f.length ? f[f.length - 1] : null; }
+  function feedsSince(ms) { return state.feeds.filter(function (f) { return f.t >= ms; }); }
+  function sumMl(list) { return list.reduce(function (a, f) { return a + (+f.ml || 0); }, 0); }
+  function weightG() { return state.weights.length ? state.weights[state.weights.length - 1].g : null; }
+  function minMl() {
+    var g = weightG(); if (!g) return null;
+    var s = state.settings;
+    return s.formula === 'grams6' ? Math.round(g / 6) : Math.round(s.mlPerKg * g / 1000);
+  }
+  function fail(e) { alert('Не успя записът в базата: ' + (e && e.message ? e.message : e) + '\nПровери връзката и опитай пак.'); }
+  function setSync(ok, txt) {
+    $('syncTxt').textContent = txt;
+    $('syncTxt').style.color = ok ? '' : 'var(--bad)';
+  }
+
+  // ---------- database ----------
+  function loadAll() {
+    return Promise.all([
+      sb.from('ivon_feeds').select('id,fed_at,ml').order('fed_at', { ascending: true }).limit(5000),
+      sb.from('ivon_weights').select('id,measured_at,grams').order('measured_at', { ascending: true }).limit(500),
+      sb.from('ivon_settings').select('data').eq('id', 1).maybeSingle()
+    ]).then(function (r) {
+      for (var i = 0; i < 3; i++) if (r[i].error) throw r[i].error;
+      state.feeds = r[0].data.map(function (x) { return { id: x.id, t: Date.parse(x.fed_at), ml: x.ml }; });
+      state.weights = r[1].data.map(function (x) { return { id: x.id, t: Date.parse(x.measured_at), g: x.grams }; });
+      state.settings = mergeSettings(r[2].data && r[2].data.data);
+      if (!loaded) { fillSettings(); loaded = true; }
+      setSync(true, '☁ синхронизирано в ' + fmtTime(Date.now()));
+      render(); check();
+    }).catch(function (e) {
+      setSync(false, '⚠ няма връзка с базата (' + (e && e.message ? e.message : 'грешка') + ')');
+    });
+  }
+  function saveSettings() {
+    sb.from('ivon_settings').upsert({ id: 1, data: state.settings, updated_at: new Date().toISOString() })
+      .then(function (r) { if (r.error) fail(r.error); });
+  }
+
+  // ---------- refresh ----------
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) loadAll(); });
+  setInterval(function () { if (!document.hidden) loadAll(); }, 60000);
+
+  // ---------- actions ----------
+  var mlDirty = false, busy = false;
+  $('mlInput').addEventListener('input', function () { mlDirty = true; });
+
+  function addFeed(t, ml) {
+    if (busy) return Promise.resolve();
+    busy = true; $('feedBtn').disabled = true;
+    return sb.from('ivon_feeds').insert({ fed_at: new Date(t).toISOString(), ml: ml }).select('id').single()
+      .then(function (r) {
+        if (r.error) { fail(r.error); return; }
+        state.feeds.push({ id: r.data.id, t: t, ml: ml });
+        mlDirty = false; render(); check();
+      })
+      .catch(fail)
+      .then(function () { busy = false; $('feedBtn').disabled = false; });
+  }
+  function delFeed(id) {
+    return sb.from('ivon_feeds').delete().eq('id', id).then(function (r) {
+      if (r.error) { fail(r.error); return; }
+      state.feeds = state.feeds.filter(function (f) { return f.id !== id; });
+      render(); check();
+    });
+  }
+
+  $('feedBtn').addEventListener('click', function () {
+    unlockAudio();
+    var now = Date.now(), last = lastFeed();
+    if (last && now - last.t < 2 * MIN && !confirm('Вече записа хранене преди ' + fmtDur(now - last.t) + '. Да запиша още едно ли?')) return;
+    var ml = parseInt($('mlInput').value, 10);
+    if (!(ml >= 0)) ml = doseFor(now);
+    addFeed(now, ml);
+  });
+  $('undoBtn').addEventListener('click', function () {
+    var last = lastFeed(); if (!last) return;
+    if (!confirm('Да върна ли храненето от ' + fmtTime(last.t) + '?')) return;
+    delFeed(last.id);
+  });
+  $('manBtn').addEventListener('click', function () {
+    var v = $('manT').value; if (!v) return;
+    var t = new Date(v).getTime(); if (isNaN(t)) return;
+    var ml = parseInt($('manMl').value, 10); if (!(ml >= 0)) ml = doseFor(t);
+    addFeed(t, ml);
+  });
+  $('todayList').addEventListener('click', function (e) {
+    var id = e.target.getAttribute('data-del'); if (!id) return;
+    if (!confirm('Да изтрия ли това хранене?')) return;
+    delFeed(id);
+  });
+  $('wSave').addEventListener('click', function () {
+    var raw = $('wInput').value.trim().replace(',', '.').replace(/[^\d.]/g, '');
+    var v = parseFloat(raw);
+    if (!(v > 0)) { alert('Въведи тегло, напр. 4,2 (кг) или 4200 (г).'); return; }
+    var g = v > 20 ? Math.round(v) : Math.round(v * 1000);
+    sb.from('ivon_weights').insert({ grams: g }).select('id,measured_at').single().then(function (r) {
+      if (r.error) { fail(r.error); return; }
+      state.weights.push({ id: r.data.id, t: Date.parse(r.data.measured_at), g: g });
+      render(); check();
+    });
+  });
+
+  // ---------- settings ----------
+  var S = { sBirth: 'birth', sInterval: 'interval', sMax: 'maxPerDay', sGrace: 'grace', sFormula: 'formula', sPerKg: 'mlPerKg' };
+  function fillSettings() {
+    var s = state.settings;
+    Object.keys(S).forEach(function (id) { $(id).value = s[S[id]]; });
+    $('sD0').value = s.doses[0]; $('sD1').value = s.doses[1]; $('sD2').value = s.doses[2];
+  }
+  Object.keys(S).forEach(function (id) {
+    $(id).addEventListener('change', function () {
+      var k = S[id], v = $(id).value;
+      if (k !== 'birth' && k !== 'formula') { v = parseFloat(v); if (!(v >= 0)) return; }
+      if (k === 'birth' && !v) return;
+      state.settings[k] = v; saveSettings(); render(); check();
+    });
+  });
+  ['sD0', 'sD1', 'sD2'].forEach(function (id, i) {
+    $(id).addEventListener('change', function () {
+      var v = parseInt($(id).value, 10); if (!(v >= 0)) return;
+      state.settings.doses[i] = v; saveSettings(); mlDirty = false; render();
+    });
+  });
+
+  // ---------- alarms ----------
+  var actx = null, snoozeUntil = 0, lastFired = {};
+  function unlockAudio() {
+    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) {}
+  }
+  function beep(n) {
+    if (!actx) return;
+    var t = actx.currentTime;
+    for (var i = 0; i < n; i++) {
+      var o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'square'; o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      o.connect(g); g.connect(actx.destination);
+      o.start(t); o.stop(t + 0.3); t += 0.4;
+    }
+  }
+  function fire(title, body) {
+    beep(4);
+    if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try { new Notification(title, { body: body, tag: 'ivon-' + title }); } catch (e) {}
+    }
+  }
+  $('notifBtn').addEventListener('click', function () {
+    unlockAudio(); beep(1);
+    if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+    else if (!('Notification' in window)) alert('Този браузър не поддържа известия, но звукът и вибрацията работят.');
+  });
+  $('testBtn').addEventListener('click', function () { unlockAudio(); fire('Тест', 'Така звучи алармата.'); });
+
+  function computeAlarms(now) {
+    var s = state.settings, out = [], last = lastFeed();
+    if (last) {
+      var over = now - (last.t + s.interval * H);
+      if (over >= s.grace * MIN) out.push({ key: 'missed', level: 'bad', repeat: 5 * MIN, title: 'Пропуснато хранене', text: '⚠ Пропуснато хранене! Закъснение ' + fmtDur(over) + '.' });
+      else if (over >= 0) out.push({ key: 'due', level: 'warn', repeat: 10 * MIN, title: 'Време е за хранене', text: '⏰ Време е за хранене на Ивон.' });
+    }
+    var c24 = feedsSince(now - DAY).length;
+    if (c24 > s.maxPerDay) out.push({ key: 'limit' + c24, level: 'bad', repeat: Infinity, title: 'Твърде много хранения', text: '⚠ ' + c24 + ' хранения за последните 24 ч — над лимита от ' + s.maxPerDay + '.' });
+    return out;
+  }
+  function check() {
+    var now = Date.now(), alarms = computeAlarms(now);
+    $('banners').innerHTML = alarms.map(function (a) {
+      return '<div class="banner ' + a.level + '"><span>' + a.text + '</span><button data-snooze="1">Заглуши 15 мин</button></div>';
+    }).join('');
+    if (now < snoozeUntil) return;
+    alarms.forEach(function (a) {
+      var prev = lastFired[a.key];
+      if (prev === undefined || now - prev >= a.repeat) { lastFired[a.key] = now; fire(a.title, a.text); }
+    });
+  }
+  $('banners').addEventListener('click', function (e) {
+    if (e.target.getAttribute('data-snooze')) snoozeUntil = Date.now() + 15 * MIN;
+  });
+
+  // ---------- render ----------
+  function riskInfo(now) {
+    var s = state.settings, min = minMl();
+    var ml24 = sumMl(feedsSince(now - DAY));
+    if (min === null) return { level: 'none', pill: 'въведи тегло', ml24: ml24, min: null, text: 'Запиши теглото на Ивон, за да се изчисли минималният дневен прием.' };
+    var todayCount = feedsSince(startOfDay(now)).length, todayMl = sumMl(feedsSince(startOfDay(now)));
+    var last = lastFeed();
+    var next = last ? Math.max(now, last.t + s.interval * H) : now;
+    var endDay = startOfDay(now) + DAY, slots = 0;
+    for (var t = next; t < endDay; t += s.interval * H) slots++;
+    slots = Math.min(slots, Math.max(0, s.maxPerDay - todayCount));
+    var proj = todayMl + slots * doseFor(now);
+    if (ml24 < min) return { level: 'bad', pill: 'под минимума', ml24: ml24, min: min, text: 'Последните 24 ч: още ' + (min - ml24) + ' мл до минимума. Предложи хранене.' };
+    if (proj < min) return { level: 'warn', pill: 'рискува да не стигне', ml24: ml24, min: min, text: 'При хранене на ' + s.interval + ' ч днес ще стигнат около ' + proj + ' мл — по-малко от минимума ' + min + ' мл. Липсват около ' + (min - proj) + ' мл.' };
+    return { level: 'ok', pill: 'на път', ml24: ml24, min: min, text: 'Минимумът е покрит. Днес до момента: ' + todayMl + ' мл, очаквани до края на деня около ' + proj + ' мл.' };
+  }
+
+  function render() {
+    var now = Date.now(), s = state.settings;
+    var d = ageDays(now), w = Math.floor(d / 7), r = d % 7;
+    var bd = new Date(birthMs());
+    $('birthLine').textContent = 'роден на ' + pad(bd.getDate()) + '.' + pad(bd.getMonth() + 1) + '.' + bd.getFullYear();
+    $('ageLine').textContent = plural(d, 'ден', 'дни');
+    $('weeksLine').textContent = plural(w, 'седмица', 'седмици') + (r ? ' и ' + plural(r, 'ден', 'дни') : '');
+
+    var last = lastFeed();
+    $('lastTxt').textContent = last ? fmtTime(last.t) + ' (преди ' + fmtDur(now - last.t) + ')' : 'няма записани';
+    if (last) {
+      var nx = last.t + s.interval * H, diff = nx - now;
+      $('nextTxt').textContent = fmtTime(nx);
+      $('nextSub').textContent = diff >= 0 ? 'след ' + fmtDur(diff) : 'закъснение ' + fmtDur(diff);
+      $('nextSub').style.color = diff >= 0 ? '' : 'var(--bad)';
+    } else { $('nextTxt').textContent = '—'; $('nextSub').textContent = ''; }
+
+    var dose = doseFor(now);
+    $('doseHint').textContent = 'доза: ' + dose + ' мл';
+    if (!mlDirty && document.activeElement !== $('mlInput')) $('mlInput').value = dose;
+    if (!$('manMl').value) $('manMl').value = dose;
+    if (!$('manT').value) $('manT').value = toLocalInput(now);
+
+    var todayFeeds = feedsSince(startOfDay(now)).sort(function (a, b) { return b.t - a.t; });
+    var c24 = feedsSince(now - DAY).length, cT = todayFeeds.length;
+    $('cToday').textContent = cT; $('c24').textContent = c24;
+    $('left').textContent = Math.max(0, s.maxPerDay - cT);
+    $('c24').style.color = c24 > s.maxPerDay ? 'var(--bad)' : '';
+    $('bottleTxt').textContent = cT + ' / ' + s.maxPerDay + ' хранения днес';
+    var frac = Math.min(1, cT / s.maxPerDay), h = 88 * frac;
+    var fill = $('bottleFill'); fill.setAttribute('y', 110 - h); fill.setAttribute('height', h);
+
+    var ri = riskInfo(now);
+    $('riskPill').textContent = ri.pill; $('riskPill').className = 'pill ' + ri.level;
+    $('ml24Txt').innerHTML = ri.min === null ? '' : '<b>' + ri.ml24 + ' мл</b> за последните 24 ч от минимум <b>' + ri.min + ' мл</b>';
+    $('ml24Bar').style.width = ri.min ? Math.min(100, ri.ml24 / ri.min * 100) + '%' : '0';
+    $('ml24Bar').style.background = ri.level === 'bad' ? 'var(--bad)' : ri.level === 'warn' ? 'var(--warn)' : 'var(--ok)';
+    $('riskTxt').textContent = ri.text;
+
+    $('todayList').innerHTML = todayFeeds.length ? todayFeeds.map(function (f) {
+      return '<li><span><b>' + fmtTime(f.t) + '</b> &nbsp; ' + f.ml + ' мл</span><button class="x" data-del="' + f.id + '" aria-label="Изтрий">✕</button></li>';
+    }).join('') : '<li class="empty">Още няма хранения днес.</li>';
+
+    var g = weightG();
+    if (document.activeElement !== $('wInput') && !$('wInput').value && g) $('wInput').value = (g / 1000).toString().replace('.', ',');
+    $('wInfo').textContent = g ? 'Последно записано: ' + (g / 1000).toFixed(2).replace('.', ',') + ' кг · минимум ' + minMl() + ' мл/ден' : 'Още няма записано тегло.';
+    $('wList').innerHTML = state.weights.slice(-5).reverse().map(function (x) {
+      return '<li><span>' + fmtDateShort(x.t) + '</span><b>' + (x.g / 1000).toFixed(2).replace('.', ',') + ' кг</b></li>';
+    }).join('');
+
+    var rows = [];
+    for (var i = 0; i < 7; i++) {
+      var ds = startOfDay(now) - i * DAY, de = ds + DAY;
+      var fl = state.feeds.filter(function (f) { return f.t >= ds && f.t < de; });
+      rows.push('<li><span>' + (i === 0 ? 'Днес' : i === 1 ? 'Вчера' : fmtDateShort(ds)) + '</span><span>' + fl.length + ' хр. · ' + sumMl(fl) + ' мл</span></li>');
+    }
+    $('weekList').innerHTML = rows.join('');
+  }
+
+  render();
+  setInterval(function () { render(); check(); }, 10000);
+  loadAll();
 })();
 </script>
 </body>
