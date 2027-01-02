@@ -64,6 +64,7 @@ details summary{cursor:pointer;font-weight:600}
 label.f{display:grid;gap:4px;font-size:.85rem;color:var(--muted)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 .empty{color:var(--muted);text-align:center;padding:8px 0}
+ul.list li.dayh{justify-content:flex-start;font-weight:700;font-size:.85rem;color:var(--muted);padding:10px 0 4px}
 .sync{text-align:center;font-size:.8rem;color:var(--muted)}
 </style>
 </head>
@@ -126,16 +127,20 @@ label.f{display:grid;gap:4px;font-size:.85rem;color:var(--muted)}
   </section>
 
   <section class="card">
-    <h2>Хранения днес</h2>
+    <h2>Хранения — днес и вчера</h2>
     <ul class="list" id="todayList"></ul>
-    <details style="margin-top:12px">
-      <summary>Добави хранене ръчно</summary>
-      <div class="grid2">
-        <label class="f">Кога<input type="datetime-local" id="manT"></label>
-        <label class="f">Мл<input type="number" id="manMl" inputmode="numeric" min="0" step="5"></label>
-      </div>
-      <button class="sm primary" id="manBtn" style="margin-top:10px">Добави</button>
-    </details>
+    <h2 style="margin-top:18px">Пропуснал си да отбележиш? Добави със дата и час</h2>
+    <div class="grid2">
+      <label class="f">Дата и час<input type="datetime-local" id="manT"></label>
+      <label class="f">Мл<input type="number" id="manMl" inputmode="numeric" min="0" step="5"></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="sm" data-ago="15">преди 15 мин</button>
+      <button class="sm" data-ago="30">преди 30 мин</button>
+      <button class="sm" data-ago="60">преди 1 ч</button>
+      <button class="sm" data-ago="120">преди 2 ч</button>
+    </div>
+    <button class="sm primary" id="manBtn" style="margin-top:10px;width:100%">Добави хранене</button>
   </section>
 
   <section class="card">
@@ -307,11 +312,25 @@ label.f{display:grid;gap:4px;font-size:.85rem;color:var(--muted)}
     if (!confirm('Да върна ли храненето от ' + fmtTime(last.t) + '?')) return;
     delFeed(last.id);
   });
+  var manDirty = false;
+  $('manT').addEventListener('input', function () { manDirty = true; });
+  $('manT').addEventListener('change', function () { manDirty = true; });
+  d_chips();
+  function d_chips() {
+    document.querySelectorAll('[data-ago]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        $('manT').value = toLocalInput(Date.now() - parseInt(b.getAttribute('data-ago'), 10) * MIN);
+        manDirty = true;
+      });
+    });
+  }
   $('manBtn').addEventListener('click', function () {
-    var v = $('manT').value; if (!v) return;
-    var t = new Date(v).getTime(); if (isNaN(t)) return;
+    var v = $('manT').value;
+    if (!v) { alert('Избери дата и час.'); return; }
+    var t = new Date(v).getTime(); if (isNaN(t)) { alert('Невалидна дата.'); return; }
+    if (t > Date.now() + 2 * MIN) { alert('Часът е в бъдещето. Избери час, който вече е минал.'); return; }
     var ml = parseInt($('manMl').value, 10); if (!(ml >= 0)) ml = doseFor(t);
-    addFeed(t, ml);
+    addFeed(t, ml).then(function () { manDirty = false; $('manMl').value = ''; render(); });
   });
   $('todayList').addEventListener('click', function (e) {
     var id = e.target.getAttribute('data-del'); if (!id) return;
@@ -448,7 +467,7 @@ label.f{display:grid;gap:4px;font-size:.85rem;color:var(--muted)}
     $('doseHint').textContent = 'доза: ' + dose + ' мл';
     if (!mlDirty && document.activeElement !== $('mlInput')) $('mlInput').value = dose;
     if (!$('manMl').value) $('manMl').value = dose;
-    if (!$('manT').value) $('manT').value = toLocalInput(now);
+    if (!manDirty && document.activeElement !== $('manT')) $('manT').value = toLocalInput(now);
 
     var todayFeeds = feedsSince(startOfDay(now)).sort(function (a, b) { return b.t - a.t; });
     var c24 = feedsSince(now - DAY).length, cT = todayFeeds.length;
@@ -466,9 +485,15 @@ label.f{display:grid;gap:4px;font-size:.85rem;color:var(--muted)}
     $('ml24Bar').style.background = ri.level === 'bad' ? 'var(--bad)' : ri.level === 'warn' ? 'var(--warn)' : 'var(--ok)';
     $('riskTxt').textContent = ri.text;
 
-    $('todayList').innerHTML = todayFeeds.length ? todayFeeds.map(function (f) {
-      return '<li><span><b>' + fmtTime(f.t) + '</b> &nbsp; ' + f.ml + ' мл</span><button class="x" data-del="' + f.id + '" aria-label="Изтрий">✕</button></li>';
-    }).join('') : '<li class="empty">Още няма хранения днес.</li>';
+    var recent = feedsSince(startOfDay(now) - DAY).sort(function (a, b) { return b.t - a.t; });
+    var lh = '', cur = '';
+    recent.forEach(function (f) {
+      var k = f.t >= startOfDay(now) ? 'Днес' : 'Вчера';
+      if (k !== cur) { cur = k; lh += '<li class="dayh">' + k + '</li>'; }
+      lh += '<li><span><b>' + fmtTime(f.t) + '</b> &nbsp; ' + f.ml + ' мл</span><button class="x" data-del="' + f.id + '" aria-label="Изтрий">✕</button></li>';
+    });
+    if (!todayFeeds.length) lh = '<li class="dayh">Днес</li><li class="empty">Още няма хранения днес.</li>' + lh.replace('<li class="dayh">Днес</li>', '');
+    $('todayList').innerHTML = lh;
 
     var g = weightG();
     if (document.activeElement !== $('wInput') && !$('wInput').value && g) $('wInput').value = (g / 1000).toString().replace('.', ',');
