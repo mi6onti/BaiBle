@@ -35,7 +35,7 @@ const ArrowRight    = ({size=16}) => <Ic size={size} d="M5 12h14M12 5l7 7-7 7"/>
 const Loader2       = ({size=16,className=""}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
 
 /* ── Config ─────────────────────────────────────────────────────────── */
-const APP_VERSION = "2026-12-31 · 13:45";
+const APP_VERSION = "2027-01-02 · 13:00";
 const SUPABASE_URL = "https://ochtxuziiblkpcrphrmx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_xg4UZfDSs0X8WiFBem3uWg_Yita3qs0";
 const CLAUDE_PROXY = "https://ochtxuziiblkpcrphrmx.supabase.co/functions/v1/dynamic-function";
@@ -933,15 +933,19 @@ async function genResources(topicLabel, subtopicName, levelHint) {
   const count = lvl<=1?"2-3":lvl===2?"3":lvl===3?"3-4":lvl===4?"4-5":"5-6";
   const levelPart = levelHint ? ` Match the depth/register the learner chose: "${levelHint.label}" (${levelHint.hint}).` : "";
   const raw = await callClaudeRaw(
-    `List ${count} REFERENCE resources (articles, official documentation, well-known guides) genuinely relevant to learning "${subtopicName}" (within the broader context of "${topicLabel}").${levelPart}
+    `List up to ${count} REFERENCE resources genuinely relevant to learning "${subtopicName}" (within the broader context of "${topicLabel}").${levelPart}
+MIX — make a real effort to include BOTH kinds: BOOKS (real, well-known books that genuinely cover this — title and author) AND ARTICLES (well-known articles, essays, long-reads, papers or blog posts by recognised authors or publications — title and author/publication). Official documentation or a canonical guide may be added when it truly helps. Aim for at least one book and at least one article whenever real ones exist; never invent a book, an article or an author.
+If NOTHING genuinely relevant exists (the subject is too narrow, too personal or too trivial for real books or articles), output exactly NONE inside the markers instead of forcing unrelated resources.
 CRITICAL — accuracy over quantity: only give a SPECIFIC article/page URL if you are genuinely confident it exists and is accurate (e.g. a well-known official documentation homepage, a canonical Wikipedia article for an unambiguous established topic). For anything you're not fully confident about, instead give a Google search URL (exactly this format: https://www.google.com/search?q=YOUR+QUERY+HERE with spaces replaced by + ) built with a well-chosen query pointing toward that kind of resource — never invent a specific article URL you are not sure is real.
-For each resource, give exactly 3 lines: (1) short title/description of the resource, (2) the URL (plain ASCII, no markdown formatting), (3) a one-sentence note on what it covers or why it's useful. Leave a blank line between resources.
+For each resource, give exactly 3 lines: (1) the kind, then " · ", then title — author (kind is exactly one of: Книга / Статия / Документация — or Book / Article / Docs for English material), (2) the URL (plain ASCII, no markdown formatting; for a book you are not sure has a stable page use https://www.google.com/search?q=TITLE+AUTHOR+book, for an article https://www.google.com/search?q=TITLE+AUTHOR), (3) a one-sentence note on what it covers or why it's useful. Leave a blank line between resources.
 Write titles/notes in the SAME language as the topic/subtopic above (if Cyrillic, that means BULGARIAN specifically, never Russian; if Latin, that means ENGLISH specifically).
 Never use the " character inside the text.
 Output ONLY the resources, wrapped exactly like this and nothing else before or after: ###TEXT###the resources here###TEXT_END###`,
     2000
   );
-  return parseLinkBlocks(extractField(raw, "TEXT"));
+  const t = extractField(raw, "TEXT");
+  if(/^\s*(NONE|НЯМА)\b/i.test(t||"")) return [];
+  return parseLinkBlocks(t);
 }
 
 // Шопинг лист: physical products (Group 1), innovative products (Group 2), and — only when the topic genuinely
@@ -1745,17 +1749,18 @@ async function genInvestment(topicLabel, subtopicName, levelHint) {
   const lvl = levelHint?.level||3;
   const count = lvl<=1?"2":lvl===2?"2-3":lvl===3?"3":lvl===4?"3-4":"4";
   const levelPart = levelHint ? ` Match the depth/register the learner chose: "${levelHint.label}" (${levelHint.hint}).` : "";
+  const news = !/^(частта|цитата|абзаца|the part|the quote) [„"]/i.test(subtopicName||"") && (subtopicName||"").length<220;
   const raw = await callClaudeRaw(
-    `The news story with the headline "${subtopicName}" (context: "${topicLabel}"). Analyse what it means for action and for the future, in three parts.${levelPart}
-CRITICAL for all parts: you only know the headline. Base everything on what it actually states plus well-established general context — never invent facts, numbers or details about the event itself. This is analysis, NOT financial advice: never tell anyone to buy, sell or invest in anything, no price targets, never promise returns. If a part has nothing genuine to say, return fewer items (even none) rather than forcing weak ones.
+    `${news ? `The news story with the headline "${subtopicName}"` : `The learner is reading ${subtopicName}`} (context: "${topicLabel}"). Analyse what it means for action and for the future, in three parts.${levelPart}
+CRITICAL for all parts: ${news ? "you only know the headline." : "stay with what this material actually says."} Base everything on what it actually states plus well-established general context — never invent facts, numbers or details about the event itself. This is analysis, NOT financial advice: never tell anyone to buy, sell or invest in anything, no price targets, never promise returns. If a part has nothing genuine to say, return fewer items (even none) rather than forcing weak ones.
 
-PART 1 — OPPORTUNITIES AND NEEDS (${count}): concrete needs and opportunities for action this news creates — "investment" in the broad sense of time, skills, attention or money. Spread across who can act: Лично (an ordinary person), Професионално (a professional or freelancer), Бизнес (a business or entrepreneur) — whichever genuinely apply. Exactly 4 lines each: (1) Лично, Професионално or Бизнес; (2) a short title (3-7 words); (3) the need or opportunity and a concrete first step (2-3 sentences); (4) the main risk or caveat (one sentence).
+PART 1 — OPPORTUNITIES AND NEEDS (${count}): concrete needs and opportunities for action this creates — "investment" in the broad sense of time, skills, attention or money. Spread across who can act: Лично (an ordinary person), Професионално (a professional or freelancer), Бизнес (a business or entrepreneur) — whichever genuinely apply. Exactly 4 lines each: (1) Лично, Професионално or Бизнес; (2) a short title (3-7 words); (3) the need or opportunity and a concrete first step (2-3 sentences); (4) the main risk or caveat (one sentence).
 
-PART 2 — FUTURE VECTORS (2-4): sectors, technologies, markets or trends that could develop or accelerate in the future because of this news. Exactly 2 lines each: (1) the vector's name (2-6 words); (2) why and how it could develop (1-2 sentences).
+PART 2 — FUTURE VECTORS (2-4): sectors, technologies, markets or trends that could develop or accelerate in the future because of this. Exactly 2 lines each: (1) the vector's name (2-6 words); (2) why and how it could develop (1-2 sentences).
 
-PART 3 — COMPANIES (0-5): REAL, existing companies (Bulgarian or international, preferably well-known) that this news could plausibly affect, positively or negatively. Accuracy over quantity: include a company only if you are confident it exists and genuinely operates in the affected business; never invent a company, and never claim the headline mentions a company unless it does. Your knowledge of companies has a cutoff, so describe the link in hedged terms (може, би могло). Exactly 4 lines each: (1) the company name; (2) what it does (a few words); (3) how this news could affect it (1-2 sentences); (4) exactly one word: ПЕЧЕЛИ, ГУБИ or НЕЯСНО.
+PART 3 — COMPANIES (0-5): REAL, existing companies (Bulgarian or international, preferably well-known) that this could plausibly affect, positively or negatively. Accuracy over quantity: include a company only if you are confident it exists and genuinely operates in the affected business; never invent a company, and never claim the text mentions a company unless it does. Your knowledge of companies has a cutoff, so describe the link in hedged terms (може, би могло). Exactly 4 lines each: (1) the company name; (2) what it does (a few words); (3) how this could affect it (1-2 sentences); (4) exactly one word: ПЕЧЕЛИ, ГУБИ or НЕЯСНО.
 
-Write everything in the SAME language as the headline above (if Cyrillic, that means BULGARIAN specifically, never Russian; if Latin, that means ENGLISH specifically). Company names stay in their usual form.
+Write everything in the SAME language as the text above (if Cyrillic, that means BULGARIAN specifically, never Russian; if Latin, that means ENGLISH specifically). Company names stay in their usual form.
 Never use the " character inside the text.
 Within each part, separate entries with a blank line. Output EXACTLY in this format, nothing before the first marker or after the last one: ###ITEMS### part 1 entries ###VECTORS### part 2 entries ###COMPANIES### part 3 entries (or nothing) ###END###`,
     3000
@@ -1778,11 +1783,12 @@ async function genPrediction(topicLabel, subtopicName, levelHint) {
   const lvl = levelHint?.level||3;
   const count = lvl<=2 ? 3 : 4;
   const levelPart = levelHint ? ` Match the depth/register the learner chose: "${levelHint.label}" (${levelHint.hint}).` : "";
+  const news = !/^(частта|цитата|абзаца|the part|the quote) [„"]/i.test(subtopicName||"") && (subtopicName||"").length<220;
   const raw = await callClaudeRaw(
-    `The news story with the headline "${subtopicName}" (context: "${topicLabel}"). Write exactly ${count} DISTINCT, plausible scenarios for how this story could develop over the coming weeks or months, so the learner can choose which one they predict.${levelPart}
-The scenarios must genuinely differ and together cover the realistic range — include a status-quo or fizzle-out scenario. Do not attach probabilities and do not hint which one is most likely. You only know the headline: never invent facts or details about the event itself.
+    `${news ? `The news story with the headline "${subtopicName}"` : `The learner is reading ${subtopicName}`} (context: "${topicLabel}"). Write exactly ${count} DISTINCT, plausible scenarios for how ${news ? "this story" : "what it describes (the trend, decision, technology, debate or situation)"} could develop over the coming weeks or months, so the learner can choose which one they predict.${levelPart}
+The scenarios must genuinely differ and together cover the realistic range — include a status-quo or fizzle-out scenario. Do not attach probabilities and do not hint which one is most likely. ${news ? "You only know the headline: never invent facts or details about the event itself." : "Stay with what this material actually says; never invent facts."}
 For each give exactly 3 lines: (1) a short title (3-7 words); (2) what happens in this scenario (1-2 sentences); (3) one concrete signal to watch that would show this scenario is unfolding.
-Write everything in the SAME language as the headline above (if Cyrillic, that means BULGARIAN specifically, never Russian; if Latin, that means ENGLISH specifically).
+Write everything in the SAME language as the text above (if Cyrillic, that means BULGARIAN specifically, never Russian; if Latin, that means ENGLISH specifically).
 Never use the " character inside the text.
 Output as blocks separated by a blank line, each exactly 3 lines. Output ONLY this list, wrapped exactly like this and nothing else before or after: ###TEXT###the scenarios here###TEXT_END###`,
     1300
@@ -3514,7 +3520,7 @@ function Aperture() {
       const cached=await loadJSON(`node:${id}`,EMPTY);
       setNodeData(cached);
       trackNodeKey(id);
-      if(!cached.resources||!cached.resources.length) doLoadResources(id,sub,subLevel,cached);
+      if((!cached.resources||!cached.resources.length) && !cached.resourcesNone) doLoadResources(id,sub,subLevel,cached);
       return;
     }
 
@@ -4124,7 +4130,7 @@ function Aperture() {
     try{
       const levelMeta = lvMeta(subLevel);
       const resources = await genResources(currentTopic.prompt||currentTopic.name, sub, levelMeta);
-      const updated = {...base, resources, resourcesLevel:subLevel};
+      const updated = {...base, resources, resourcesNone:!resources.length, resourcesLevel:subLevel};
       isCur(id)&&setNodeData(updated);
       const r=await saveJSON(`node:${id}`,updated);
       if(!r.ok)isCur(id)&&setNodeError(`Генерирано, но не е запазено: ${r.detail}`);
@@ -5339,9 +5345,9 @@ function Aperture() {
         await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), examples, examplesLevel:subLevel, tunedExamples:existing?.tunedExamples||false});
       }
     } else if(isResourcesItem(item)){
-      if(!existing?.resources?.length){
+      if(!existing?.resources?.length && !existing?.resourcesNone){
         const resources = await genResources(topicPrompt, subItem.name, subLevelMeta);
-        await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), resources, resourcesLevel:subLevel, tunedResources:existing?.tunedResources||false});
+        await saveJSON(`node:${id}`, {...(existing||{unitConfused:false}), resources, resourcesNone:!resources.length, resourcesLevel:subLevel, tunedResources:existing?.tunedResources||false});
       }
     } else if(isShoppingItem(item)){
       if(!existing?.shopItems?.length){
@@ -5934,9 +5940,9 @@ const PODCAST_SECTIONS = {
   isGlossary:["Речник","Кратки, ясни обяснения на ключовите термини в темата."],
   isOverview:["Общ преглед","Голямата картина: какво е темата, защо е важна и кои са основните идеи — разказвателно, с аналогии."],
   isInvestment:["Инвестиция","Какви нужди и възможности за действие създава новината (лично, професионално, бизнес), кои посоки може да ускори и кои компании може да засегне. Анализ, не финансов съвет."],
-  isPrediction:["Prediction","3–4 възможни сценария как ще се развие историята и знаците, които да следим. Поканете слушателя сам да си избере прогноза."],
+  isPrediction:["Прогноза","3–4 възможни сценария как ще се развие това оттук нататък и знаците, които да следим; слушателят сам избира прогноза. Само за неща, които наистина могат да се развият (новина, тенденция, решение, технология, спор) — не за вечни истини или чисти определения."],
   isExamples:["Практически примери","Конкретни, осезаеми примери от реалния живот или от практиката."],
-  isResources:["Ресурси","Къде слушателят може да научи повече: официална документация, статии, ръководства."],
+  isResources:["Ресурси","Книги и статии, от които да научиш повече — реални заглавия и автори (плюс документация, ако помага)."],
   isEncyclopedia:["Енциклопедия","Любопитен факт, кратка биография на ключов човек, история на идеята, произход на термин и една често срещана грешка."],
   isBefore:["Преди откритието","Как е изглеждал светът, преди темата да съществува, и какво конкретно е променила — за да се усети стойността ѝ."],
   isTimeline:["Timeline","Хронология на ключовите моменти в развитието на темата — само с дати, в които сте сигурни."],
@@ -6719,7 +6725,7 @@ function NodeView({onLoadAITools,aiToolsBusy,topic,subtopic,subsub,isOverview,is
       </div>
       <p className="font-read text-stone-500 text-sm italic">Част от линковете са търсения вместо конкретни статии — AI-то не може да провери дали точна страница все още съществува.</p>
       {error&&<ErrorNote message={error} onRetry={onRetryResources}/>}
-      <ResourcesPanel loading={loadingLevels} resources={nodeData?.resources||[]} tuned={!!nodeData?.tunedResources} onTune={onTuneResources}/>
+      <ResourcesPanel loading={loadingLevels} none={!!nodeData?.resourcesNone} resources={nodeData?.resources||[]} tuned={!!nodeData?.tunedResources} onTune={onTuneResources}/>
     </div>;
   }
 
@@ -6945,7 +6951,7 @@ function NodeView({onLoadAITools,aiToolsBusy,topic,subtopic,subsub,isOverview,is
           {unitConfused?"Неясно ✓":"Не разбирам"}
         </button>}
       </div>
-      <p className="font-read text-stone-500 text-sm italic">Как според теб ще се развие историята? Избери сценарий — прогнозата ти се запазва с датата, за да провериш по-късно дали си познал.</p>
+      <p className="font-read text-stone-500 text-sm italic">Как според теб ще се развие това? Избери сценарий — прогнозата ти се запазва с датата, за да провериш по-късно дали си познал.</p>
       {error&&<ErrorNote message={error} onRetry={onRetryPrediction}/>}
       <PredictionPanel loading={loadingLevels} scenarios={nodeData?.predScenarios||[]} choice={nodeData?.predChoice} at={nodeData?.predAt} onPredict={onPredict} tuned={!!nodeData?.tunedPred} onTune={onTunePrediction}/>
     </div>;
@@ -7468,13 +7474,15 @@ function LinkCard({name,url,note,colorClass,textClass}){
   </a>;
 }
 
-function ResourcesPanel({loading,resources,tuned,onTune}){
-  if(loading) return <Spinner label="събирам ресурси…"/>;
-  if(!resources||!resources.length) return null;
+const RES_KIND = [[/^(Книга|Book)\s*·\s*/i,"📘 "],[/^(Статия|Article)\s*·\s*/i,"📄 "],[/^(Документация|Docs?|Documentation)\s*·\s*/i,"🌐 "]];
+function resName(n){ for(const [re,ic] of RES_KIND) if(re.test(n||"")) return (n||"").replace(re,ic); return n; }
+function ResourcesPanel({loading,none,resources,tuned,onTune}){
+  if(loading) return <Spinner label="търся книги и статии…"/>;
+  if(!resources||!resources.length) return none ? <p className="font-read text-sm text-stone-400">Няма наистина релевантни книги или статии за това — по-добре нищо, отколкото случайни линкове.</p> : null;
   return <div className="space-y-4">
     <div className="space-y-2">
       {resources.map((r,i)=>(
-        <LinkCard key={i} name={r.name} url={r.url} note={r.note}
+        <LinkCard key={i} name={resName(r.name)} url={r.url} note={r.note}
           colorClass="border-blue-900/50 bg-blue-950/10" textClass="text-blue-300"/>
       ))}
     </div>
@@ -8290,12 +8298,12 @@ function InterestingPanel({entries,onOpen,onDelete}){
   </div>;
 }
 const REFLECT_KEYS = ["isInterview","isSocratic","isActionPlan","isMentor"];
-const REFLECT_HINT = {isInterview:"подкаст: водещ и гост разговарят за това", isSocratic:"въпроси, които те водят сам до отговора", isActionPlan:"какво да направиш на етапи", isMentor:"уроци от ментор в 7 формата"};
+const REFLECT_HINT = {isInvestment:"възможности за действие, посоки в бъдещето и засегнати компании", isInterview:"подкаст: водещ и гост разговарят за това", isSocratic:"въпроси, които те водят сам до отговора", isActionPlan:"какво да направиш на етапи", isMentor:"уроци от ментор в 7 формата"};
 // 💡 Разгледай — options in groups. Everything not listed here (Речник, Общ преглед, Примери, Енциклопедия, Сравнения,
 // Poetry, Learn from Bible) stays on top, ungrouped. Rework and the habit live in 🪞 Рефлексия.
 const EXPLORE_GROUPS = [
   {id:"res",  label:"📚 Ресурси",       keys:["isResources","isBooks","isShopping","isQuotes"]},
-  {id:"hist", label:"🕰 История",       keys:["isBefore","isTimeline","isButterfly"]},
+  {id:"hist", label:"🕰 История",       keys:["isBefore","isTimeline","isButterfly","isPrediction"]},
   {id:"fun",  label:"🎉 Забавни",       keys:["isExperiments","isConfession","isHumor"]},
   {id:"play", label:"🎮 Игри и тест",   keys:["isGames","isTest"], games:true},
   {id:"social", label:"📣 Social",      keys:["isThreads"], always:true},
@@ -8314,17 +8322,19 @@ const WANT_GAME = {}; // quote → the game to open when its Игри entry is s
 function WANT_GAME_DONE(entry, type){ return (entry?.games||[]).includes(type); }
 // a group opened under a quote gets its own small AI pick (like 💡 Разгледай): only the options that truly fit, with titles
 const GROUP_SUG = {}; // `${quote}|${groupId}` → [{key, catchy}] (empty = nothing fits)
-async function genGroupSuggestions(item, groupKeys, here){
+async function genGroupSuggestions(item, groupKeys, here, mustKeys=[]){
   const menu = groupKeys.map(k=>`${k} — ${PODCAST_SECTIONS[k][0]}: ${PODCAST_SECTIONS[k][1]}`).join("\n");
   const raw = await callClaudeRaw(NOSRC+`A learner reads this item and wants to explore it through one of the sections below:
 """${(item||"").slice(0,1200)}"""
 ${here?`(it is part of „${here}“ — do not repeat that)\n`:""}SECTIONS:
 ${menu}
-Choose ONLY the sections that would be genuinely interesting and fitting for THIS item — it is fine to choose none. For each chosen one write a catchy, specific title like the name of a short magazine article (3-8 words, in the SAME language as the item — Cyrillic = BULGARIAN; no quotes, no emoji).
+${mustKeys.length ? `ALWAYS include ${mustKeys.join(", ")} (they are always offered — just give them a title)${mustKeys.length<groupKeys.length ? "; from the others choose" : ""}` : "Choose"} ONLY the sections that would be genuinely interesting and fitting for THIS item${mustKeys.length ? "" : " — it is fine to choose none"}. For each chosen one write a catchy, specific title like the name of a short magazine article (3-8 words, in the SAME language as the item — Cyrillic = BULGARIAN; no quotes, no emoji).
 Output one line per choice: KEY | title — or the single word NONE if nothing truly fits.`, 260);
-  if(/^\s*NONE\b/i.test(raw||"")) return [];
+  if(/^\s*NONE\b/i.test(raw||"") && !mustKeys.length) return [];
   const out = [];
   (raw||"").split("\n").forEach(l=>{ const m = l.match(/(is[A-Za-z]+)\s*\|\s*(.+)/); if(m && groupKeys.includes(m[1]) && !out.some(x=>x.key===m[1])) out.push({key:m[1], catchy:m[2].trim().replace(/^["„“'«]+|["“”'»]+$/g,"")}); });
+  // an always-offered option the AI forgot: still there (its title is then written after it is made)
+  mustKeys.forEach(k=>{ if(!out.some(x=>x.key===k)) out.push({key:k, catchy:"", autoTitle:true}); });
   return out;
 }
 const TOOL_GROUPS = [...EXPLORE_GROUPS, {id:"apps", label:"📱 Приложения"}]; // each is its own button under the quote
@@ -8337,12 +8347,13 @@ ${here?`(it is part of „${here}“)\n`:""}Write, in the SAME language as the i
 2) a SOCRATIC dialogue — guiding questions that lead the learner to understand it by themselves;
 3) a REWORK — a concrete step-by-step plan of what the learner could actually DO with this in life;
 3b) a MENTOR session — practical life lessons a wise mentor would draw from this;
+3c) an OPPORTUNITIES analysis (Инвестиция) — needs and opportunities for action (personal, professional, business) and future trends this item opens up. Only if there is a genuine practical, career or economic angle; if it would be forced, write NONE;
 4) a HABIT: decide whether this item can honestly inspire an everyday-life habit (work, relationships, health, money, stress, family, decisions — not reading or studying). If yes: the LESSON it teaches (3-8 words) and the habit itself (3-8 words, what you will do and ideally when). If the link would be forced, write NONE for both.
-Output EXACTLY: ###POD### title ###SOC### title ###RW### title ###MN### title ###HL### lesson or NONE ###HT### habit or NONE ###END###`, 320);
-  const f = extractSequentialFields(raw, ["POD","SOC","RW","MN","HL","HT"]);
+Output EXACTLY: ###POD### title ###SOC### title ###RW### title ###MN### title ###INV### title or NONE ###HL### lesson or NONE ###HT### habit or NONE ###END###`, 320);
+  const f = extractSequentialFields(raw, ["POD","SOC","RW","MN","INV","HL","HT"]);
   const c = t=>(t||"").trim().replace(/^["„“']+|["“”']+$/g,"");
   const none = t=>/^(NONE|НЯМА)\b/i.test(c(t)) || !c(t);
-  return {isInterview:c(f.POD), isSocratic:c(f.SOC), isActionPlan:c(f.RW), isMentor:c(f.MN), habit: none(f.HT) ? (f.HT===undefined ? null : {none:true}) : {title:c(f.HT), lesson: none(f.HL) ? "" : c(f.HL)}};
+  return {isInterview:c(f.POD), isSocratic:c(f.SOC), isActionPlan:c(f.RW), isMentor:c(f.MN), isInvestment: none(f.INV) ? "" : c(f.INV), habit: none(f.HT) ? (f.HT===undefined ? null : {none:true}) : {title:c(f.HT), lesson: none(f.HL) ? "" : c(f.HL)}};
 }
 function QuoteExplorer({q,srcId,startOpen,onlyReflect,onlyGroup,topicLevel,habitTools,exclude,onExplore,suggestions,suggestionsV,onSuggest,suggestBusy,interestBusy,interestErr,interesting,onOpenInterest}){
   const [open,setOpen] = useState(!!startOpen);
@@ -8411,21 +8422,23 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,onlyGroup,topicLevel,habit
   const gKey = `${q.quote}|${onlyGroup}`;
   const [groupState,setGroupState] = useState(()=>({list: GROUP_SUG[gKey] || null, busy:false, err:false}));
   async function loadGroup(){
-    const g = EXPLORE_GROUPS.find(x=>x.id===onlyGroup); if(!g || g.games) return;
+    // 📱 Приложения: only 🌀 Inception needs a title here (the apps come from 💡 Разгледай's pick)
+    const g = onlyGroup==="apps" ? {id:"apps", keys:["isInception"], always:true} : EXPLORE_GROUPS.find(x=>x.id===onlyGroup); if(!g || g.games) return;
     setGroupState({list:null, busy:true, err:false});
     try{
       const keysHere = g.keys.filter(k=>!(exclude && exclude.key===k));
-      const list = g.always ? keysHere.map(k=>({key:k, catchy:"", autoTitle:true, hint:(PODCAST_SECTIONS[k]?.[1]||"").split(/\s—\s|\.\s/)[0]})) // 📣 any item can become a post
-        : keysHere.length ? await genGroupSuggestions(q.quote, keysHere, exclude?.catchy||"") : [];
+      // always-offered options (📣 Social, ✝️ Following, 🌀 Inception, 📚 Цитати) are always there, but with a real title
+      const must = g.always ? keysHere : keysHere.filter(k=>k==="isQuotes");
+      const list = keysHere.length ? await genGroupSuggestions(q.quote, keysHere, exclude?.catchy||"", must) : [];
       GROUP_SUG[gKey] = list; setGroupState({list, busy:false, err:false});
     }catch(e){ setGroupState({list:null, busy:false, err:true}); }
   }
-  useEffect(()=>{ if(onlyGroup && onlyGroup!=="apps" && !GROUP_SUG[gKey]) loadGroup(); }, []);
+  useEffect(()=>{ if(onlyGroup && !GROUP_SUG[gKey]) loadGroup(); }, []);
   function toggle(){ const nx=!open; setOpen(nx); if(nx && (!keys || legacy) && !suggestBusy) onSuggest(q.quote, q.author); }
   // 🪞 Рефлексия as its own button in the tool row (next to ❓ / 💡 / 🔖): only the reflection options
   if(onlyReflect) return <div className="mt-2 flex flex-wrap gap-2 pl-2 border-l border-violet-900/60">
     {reflectBusy ? <span className="flex items-center gap-1 text-xs text-stone-400 font-mono-cal"><Loader2 size={12} className="animate-spin"/> подбирам въпросите за размисъл…</span>
-      : <>{REFLECT_KEYS.map(k=>({key:k, catchy:(reflectTitles||{})[k]||"", autoTitle:!(reflectTitles||{})[k], hint:REFLECT_HINT[k]})).map(chip)}
+      : <>{[...REFLECT_KEYS, ...((reflectTitles||{}).isInvestment ? ["isInvestment"] : [])].map(k=>({key:k, catchy:(reflectTitles||{})[k]||"", autoTitle:!(reflectTitles||{})[k], hint:REFLECT_HINT[k]})).map(chip)}
           {habitTools && (reflectTitles?.habit?.none
             ? <span className="w-full font-read text-xs text-stone-500">🌱 Тук няма смислена връзка с навик.</span>
             : <HabitChip key="habit" x={{key:"isHabit", catchy:reflectTitles?.habit?.title||"", lesson:reflectTitles?.habit?.lesson||""}} q={q} srcId={srcId} tools={habitTools}/>)}</>}
@@ -8471,10 +8484,11 @@ function QuoteExplorer({q,srcId,startOpen,onlyReflect,onlyGroup,topicLevel,habit
       </div>;
     }
     // 📱 Приложения also holds 🌀 Inception: questions for AI + ready prompts for Gemini, Canvas, NotebookLM…
-    const sug = g ? groupSug(g) : [{key:"isInception", catchy:"", autoTitle:true, hint:"въпроси към AI + промптове за Gemini, Canvas, NotebookLM…"}, ...appOpts];
+    const inc = (groupState.list||[]).find(x=>x.key==="isInception");
+    const sug = g ? groupSug(g) : [...(inc ? [inc] : groupState.busy ? [] : [{key:"isInception", catchy:"", autoTitle:true, hint:"въпроси към AI + промптове за Gemini, Canvas, NotebookLM…"}]), ...appOpts];
     const rest = g ? g.keys.filter(k=>!sug.some(x=>x.key===k) && !(exclude && exclude.key===k)) : [];
     return <div className="mt-2 flex flex-wrap gap-2 pl-2 border-l border-yellow-900/60">
-      {(!keys || legacy) && mineBusy && <span className="w-full flex items-center gap-1 text-xs text-stone-400 font-mono-cal"><Loader2 size={12} className="animate-spin"/> {g ? "подбирам подходящите…" : "подбирам приложения за това…"}</span>}
+      {((!keys || legacy) && mineBusy || (!g && groupState.busy)) && <span className="w-full flex items-center gap-1 text-xs text-stone-400 font-mono-cal"><Loader2 size={12} className="animate-spin"/> {g ? "подбирам подходящите…" : "подбирам приложения за това…"}</span>}
       {sug.map(chip)}
       {rest.length>0 && <>{sug.length>0 && <span className="w-full font-mono-cal text-[10px] uppercase tracking-wide text-stone-500">още от групата</span>}
         {rest.map(k=>({key:k, catchy:"", autoTitle:true, hint:(()=>{ const d=(PODCAST_SECTIONS[k]?.[1]||"").split(/\.\s/)[0]; return d.length>80 ? d.slice(0,78).replace(/\s\S*$/,"")+"…" : d; })()})).map(chip)}</>}
